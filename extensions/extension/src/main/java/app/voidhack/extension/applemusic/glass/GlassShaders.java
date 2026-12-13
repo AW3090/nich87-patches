@@ -532,7 +532,13 @@ final class GlassShaders {
 
                     // Tint the face only, leaving the selection, rim, controls and transition alpha intact.
                     face = mix(face, rgb, max(-tint, 0.0));
-                    face = mix(face, float3(mix(1.0, 0.08, dark)), max(tint, 0.0));
+                    float3 solid = float3(mix(1.0, 0.08, dark));
+                    // Keep standalone circles in the midtones for both light and dark artwork-selected icons.
+                    if (tint > 0.0 && extent.y <= 64.0 * density && abs(extent.x - extent.y) <= density
+                            && 2.0 * cornerRadius >= min(extent.x, extent.y)) {
+                        solid = applyFaceYcc(fillRgb, 0.54, 0.38, 0.4, 0.0, 0.0);
+                    }
+                    face = mix(face, solid, max(tint, 0.0));
 
                     // 8. Resting tab selection capsule (tab-lens.wgsl restingSelection vibrancy).
                     if (selectionAlpha > 0.001 && selectionBox.z > 1.0 && selectionBox.w > 1.0) {

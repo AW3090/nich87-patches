@@ -372,7 +372,9 @@ dual-lobe specular/diffuse SDF rim.
 On Android 13 and later, **Settings → Nich87 Patches → Liquid Glass** provides
 separate blur and opacity sliders. Both default to 50%, preserving the original
 rendering. Opacity tints the glass face toward white in light mode and charcoal
-in dark mode. The controls, selection pill and transition alpha stay independent.
+in dark mode. Small circular buttons use a midtone sampled from the artwork
+at high opacity so both light and dark icons remain visible. The controls,
+selection pill and transition alpha stay independent.
 Dragging previews each change immediately. Releasing a slider saves both values
 and invalidates attached surfaces, including cached Compose Haze effects.
 
