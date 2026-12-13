@@ -1,3 +1,9 @@
+## [1.13.0-dev.11](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.10...v1.13.0-dev.11) (2026-12-13)
+
+### ✨ New Features
+
+* Minimize the Apple Music bottom bar on scroll ([cd2755c](https://github.com/Nich87/nich87-patches/commit/cd2755c8305f3af350be91c0953d044184e270d1)), closes [#53](https://github.com/Nich87/nich87-patches/issues/53)
+
 ## [1.13.0-dev.10](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.9...v1.13.0-dev.10) (2026-12-12)
 
 ### ✨ New Features
