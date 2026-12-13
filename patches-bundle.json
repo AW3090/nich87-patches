@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-13T15:44:37",
-  "description": "## [1.13.0-dev.13](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.12...v1.13.0-dev.13) (2026-12-13)\n\n### 🐛 Bug Fixes\n\n* Reduce scroll stutter in Apple Music Liquid Glass and minimized bottom bar ([2d37117](https://github.com/Nich87/nich87-patches/commit/2d37117895325e1100aa53e6d2fd61a83950ff83))",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.13.0-dev.13/patches-1.13.0-dev.13.mpp",
+  "created_at": "2026-12-13T21:56:51",
+  "description": "## [1.13.0-dev.14](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.13...v1.13.0-dev.14) (2026-12-13)\n\n### 🐛 Bug Fixes\n\n* Prevent stale Apple Music Liquid Glass edges while scrolling ([2e87660](https://github.com/Nich87/nich87-patches/commit/2e87660a897d44133997621d15fbdb40fdfd0bc0))\n* Redraw Apple Music Liquid Glass navigation during bottom bar fades ([dcf2409](https://github.com/Nich87/nich87-patches/commit/dcf2409991eddb441e274d8e32ebc891bd9e162c))",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.13.0-dev.14/patches-1.13.0-dev.14.mpp",
   "signature_download_url": "",
-  "version": "1.13.0-dev.13"
+  "version": "1.13.0-dev.14"
 }

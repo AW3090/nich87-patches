@@ -1,3 +1,10 @@
+## [1.13.0-dev.14](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.13...v1.13.0-dev.14) (2026-12-13)
+
+### 🐛 Bug Fixes
+
+* Prevent stale Apple Music Liquid Glass edges while scrolling ([2e87660](https://github.com/Nich87/nich87-patches/commit/2e87660a897d44133997621d15fbdb40fdfd0bc0))
+* Redraw Apple Music Liquid Glass navigation during bottom bar fades ([dcf2409](https://github.com/Nich87/nich87-patches/commit/dcf2409991eddb441e274d8e32ebc891bd9e162c))
+
 ## [1.13.0-dev.13](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.12...v1.13.0-dev.13) (2026-12-13)
 
 ### 🐛 Bug Fixes
