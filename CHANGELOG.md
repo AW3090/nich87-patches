@@ -1,3 +1,9 @@
+## [1.13.0-dev.15](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.14...v1.13.0-dev.15) (2026-12-13)
+
+### 🐛 Bug Fixes
+
+* Keep Apple Music Liquid Glass button icons visible at high opacity ([bb24e28](https://github.com/Nich87/nich87-patches/commit/bb24e287b3fdb4de2c57ab1664941302c8277539)), closes [#54](https://github.com/Nich87/nich87-patches/issues/54)
+
 ## [1.13.0-dev.14](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.13...v1.13.0-dev.14) (2026-12-13)
 
 ### 🐛 Bug Fixes
