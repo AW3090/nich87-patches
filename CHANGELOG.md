@@ -1,3 +1,9 @@
+## [1.13.0-dev.13](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.12...v1.13.0-dev.13) (2026-12-13)
+
+### 🐛 Bug Fixes
+
+* Reduce scroll stutter in Apple Music Liquid Glass and minimized bottom bar ([2d37117](https://github.com/Nich87/nich87-patches/commit/2d37117895325e1100aa53e6d2fd61a83950ff83))
+
 ## [1.13.0-dev.12](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.11...v1.13.0-dev.12) (2026-12-13)
 
 ### 🐛 Bug Fixes
