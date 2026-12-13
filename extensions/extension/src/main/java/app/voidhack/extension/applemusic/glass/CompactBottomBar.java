@@ -15,7 +15,7 @@ public final class CompactBottomBar {
     private final View navigation;
     private final View coordinator;
     private final View navBlur;
-    private final View miniBlur;
+    private View miniBlur;
     private final ImageButton leftButton;
     private final ImageButton searchButton;
     private final Rect miniBounds = new Rect();
@@ -24,7 +24,6 @@ public final class CompactBottomBar {
     private final int size;
     private final int gap;
     private View mini;
-    private View hiddenBackground;
     private View previous;
     private View next;
     private View play;
@@ -46,7 +45,6 @@ public final class CompactBottomBar {
         this.navigation = navigation;
         this.coordinator = coordinator;
         navBlur = LiquidGlass.find(root, "bottom_nav_blur");
-        miniBlur = LiquidGlass.find(root, "mini_player_blur");
         size = dp(48);
         gap = dp(14);
         leftButton = createButton(left);
@@ -112,16 +110,10 @@ public final class CompactBottomBar {
         glass = backdrop;
         frame = new CompactBarLayout(content.getWidth(), size, gap, Math.min(dp(7), spare / 2), showSearch);
         mini = content;
-        // The collapsed sheet's transparent artwork still blurs bitmaps on the
-        // UI thread. Let its native visibility callback pause that animation.
-        View background = LiquidGlass.find(coordinator, "background_layers");
-        if (background != null && background.getVisibility() == View.VISIBLE && background.getAlpha() == 0f) {
-            hiddenBackground = background;
-            background.setVisibility(View.INVISIBLE);
-        }
         parent.getDrawingRect(parentBounds);
         root.offsetDescendantRectToMyCoords(parent, parentBounds);
         saveBounds(mini, miniBounds);
+        miniBlur = glass == null ? LiquidGlass.find(root, "mini_player_blur") : null;
         if (miniBlur != null) saveBounds(miniBlur, blurBounds);
         previous = LiquidGlass.find(mini, "mini_player_back_btn");
         next = LiquidGlass.find(mini, "mini_player_next_btn");
@@ -138,7 +130,8 @@ public final class CompactBottomBar {
             playMargin = margins.getMarginStart();
         }
         navAlpha = navigation.getAlpha();
-        fadeBlur = navBlur != null && navBlur.getVisibility() == View.VISIBLE;
+        fadeBlur = navBlur != null && navBlur.getVisibility() == View.VISIBLE
+                && !(navigation.getBackground() instanceof GlassDrawable nav && nav.backdrop != null);
         if (fadeBlur) blurAlpha = navBlur.getAlpha();
         playerOffset = appliedOffset = coordinator.getTranslationY();
         return true;
@@ -158,8 +151,10 @@ public final class CompactBottomBar {
     private static void place(View view, int left, int top, int width, int height) {
         if (!view.isLayoutRequested() && view.getLeft() == left && view.getTop() == top
                 && view.getWidth() == width && view.getHeight() == height) return;
-        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        if (view.isLayoutRequested() || view.getMeasuredWidth() != width || view.getMeasuredHeight() != height) {
+            view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        }
         view.layout(left, top, left + width, top + height);
     }
 
@@ -235,13 +230,9 @@ public final class CompactBottomBar {
             navBlur.setAlpha(blurAlpha);
             if (navBlur.getVisibility() == View.INVISIBLE) navBlur.setVisibility(View.VISIBLE);
         }
-        if (hiddenBackground != null) {
-            if (hiddenBackground.getVisibility() == View.INVISIBLE) hiddenBackground.setVisibility(View.VISIBLE);
-            hiddenBackground = null;
-        }
         leftButton.setVisibility(View.INVISIBLE);
         searchButton.setVisibility(View.INVISIBLE);
-        mini = previous = next = play = null;
+        mini = miniBlur = previous = next = play = null;
     }
 
     public void release() {

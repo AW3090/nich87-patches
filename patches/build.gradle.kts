@@ -163,7 +163,7 @@ tasks.named<JavaCompile>("compileTestJava") {
     source(project(":extensions:extension").file("src/main/java/app/voidhack/extension/applemusic/menus/BottomBarMinimizePolicy.java"))
     source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/applemusic/glass") {
         include("GlassSpring.java", "GlassPlayerGesture.java", "GlassPlayerMorph.java", "GlassTabletPolicy.java",
-            "GlassAppearance.java", "CompactBarLayout.java")
+            "GlassAppearance.java", "CompactBarLayout.java", "GlassPyramidLayout.java")
     })
     source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/applemusic/library") {
         include("LibraryBackup.java", "LibraryImportPlan.java", "LibraryFailure.java", "DaapCodec.java",

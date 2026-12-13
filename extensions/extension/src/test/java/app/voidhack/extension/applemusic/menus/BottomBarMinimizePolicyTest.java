@@ -3,16 +3,21 @@ package app.voidhack.extension.applemusic.menus;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static app.voidhack.extension.applemusic.menus.BottomBarMinimizePolicy.State.EXPANDED;
 import static app.voidhack.extension.applemusic.menus.BottomBarMinimizePolicy.State.MINIMIZED;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 public class BottomBarMinimizePolicyTest {
     private enum Tab { HOME, LIBRARY, SEARCH }
-    private final BottomBarMinimizePolicy<Tab> bar = new BottomBarMinimizePolicy<>();
+    private final List<Runnable> posted = new ArrayList<>();
+    private final BottomBarMinimizePolicy<Tab> bar = new BottomBarMinimizePolicy<>(posted::add);
 
     @Before public void showPlayer() {
         bar.updateTabs(Tab.HOME, null, Tab.SEARCH);
@@ -76,6 +81,103 @@ public class BottomBarMinimizePolicyTest {
         assertEquals(EXPANDED, bar.state());
         bar.onScroll(1f, false);
         assertEquals(MINIMIZED, bar.state());
+    }
+
+    @Test public void restoringTabsDoesNotRestartTheCollapsedPlayerBackground() {
+        assertTrue(bar.shouldPauseBackground(0f, false));
+        bar.onScroll(60f, false);
+        assertEquals(MINIMIZED, bar.state());
+        assertTrue(bar.shouldPauseBackground(0f, true));
+        bar.onScroll(-40f, false);
+        assertEquals(EXPANDED, bar.state());
+        assertTrue(bar.shouldPauseBackground(0f, true));
+        bar.updateTabs(Tab.LIBRARY, null, Tab.SEARCH);
+        assertTrue(bar.shouldPauseBackground(0f, true));
+    }
+
+    @Test public void pauseOnlyWhileThePlayerIsCollapsedAndTheBackgroundTransparent() {
+        bar.setSheetCollapsed(false);
+        assertFalse(bar.shouldPauseBackground(0f, true));
+        bar.setSheetCollapsed(true);
+        assertFalse(bar.shouldPauseBackground(0.01f, true));
+        assertTrue(bar.shouldPauseBackground(0f, false));
+        bar.setMiniPlayerVisible(false);
+        assertFalse(bar.shouldPauseBackground(0f, false));
+        assertTrue(bar.shouldPauseBackground(0f, true));
+        bar.setMiniPlayerVisible(true);
+        bar.setEnabled(false);
+        assertFalse(bar.shouldPauseBackground(0f, true));
+    }
+
+    @Test public void reopeningRunsOnlyTheLatestLyricsTickOnce() {
+        List<String> updates = new ArrayList<>();
+        assertTrue(bar.deferLyrics(() -> updates.add("old")));
+        assertTrue(bar.deferLyrics(() -> updates.add("current")));
+        bar.onScroll(60f, false);
+        bar.onScroll(-40f, false);
+        bar.updateTabs(Tab.LIBRARY, null, Tab.SEARCH);
+        assertTrue(updates.isEmpty());
+        bar.setSheetCollapsed(false);
+        bar.setSheetCollapsed(false);
+        assertTrue(updates.isEmpty());
+        assertEquals(1, posted.size());
+        posted.remove(0).run();
+        assertEquals(List.of("current"), updates);
+        assertFalse(bar.deferLyrics(() -> updates.add("visible")));
+    }
+
+    @Test public void aCancelledDragCanDeferAgainAndDisablingRestoresNativeUpdates() {
+        int[] runs = {0};
+        Runnable tick = () -> runs[0]++;
+        assertTrue(bar.deferLyrics(tick));
+        bar.setSheetCollapsed(false);
+        posted.remove(0).run();
+        assertEquals(1, runs[0]);
+        bar.setSheetCollapsed(true);
+        assertTrue(bar.deferLyrics(tick));
+        bar.setEnabled(false);
+        posted.remove(0).run();
+        assertEquals(2, runs[0]);
+        assertFalse(bar.deferLyrics(tick));
+    }
+
+    @Test public void detachedLyricsAreNeverResumedByAnotherPlayer() {
+        List<String> updates = new ArrayList<>();
+        assertTrue(bar.deferLyrics(() -> updates.add("detached")));
+        bar.setSheetCollapsed(false);
+        bar.discardLyrics();
+        posted.remove(0).run();
+        bar.setSheetCollapsed(true);
+        bar.setMiniPlayerVisible(false);
+        bar.setMiniPlayerVisible(true);
+        assertTrue(bar.deferLyrics(() -> updates.add("new")));
+        bar.setSheetCollapsed(false);
+        posted.remove(0).run();
+        assertEquals(List.of("new"), updates);
+    }
+
+    @Test public void visibilityFlickerAndCancelledOpenKeepThePendingTick() {
+        List<String> updates = new ArrayList<>();
+        assertTrue(bar.deferLyrics(() -> updates.add("current")));
+        bar.setMiniPlayerVisible(false);
+        bar.setMiniPlayerVisible(true);
+        assertTrue(posted.isEmpty());
+        bar.setSheetCollapsed(false);
+        bar.setSheetCollapsed(true);
+        posted.remove(0).run();
+        assertTrue(updates.isEmpty());
+        bar.setSheetCollapsed(false);
+        posted.remove(0).run();
+        assertEquals(List.of("current"), updates);
+    }
+
+    @Test public void nativeUpdateBeforePostedCatchUpPreventsDoubleScheduling() {
+        List<String> updates = new ArrayList<>();
+        assertTrue(bar.deferLyrics(() -> updates.add("old")));
+        bar.setSheetCollapsed(false);
+        assertFalse(bar.deferLyrics(() -> updates.add("native")));
+        posted.remove(0).run();
+        assertTrue(updates.isEmpty());
     }
 
     @Test public void losingTheQueueRestoresNavigation() {

@@ -115,6 +115,15 @@ The compact row keeps the native artwork, title, artist and play/pause control.
 Expanding restores the track buttons, including the optional previous button.
 The patch works with or without `Liquid Glass bottom bar`.
 
+While the phone player is collapsed, the minimizer hides only its fully
+transparent artwork layer. The native resume path checks ownership so a
+window-focus change cannot restart that layer's rotations. The latest deferred
+lyrics tick is posted when the sheet opens or minimization is disabled, not on
+a transient change to mini-player visibility. Native word-emphasis timers are
+not independent playback clocks: a per-word `AnimatorSet` cancels its paired
+`TimeAnimator` on completion. The timer has no stable reference to the player
+view, and pausing it alone would leave the owning animation advancing.
+
 ### Audio quality signal path & USB DAC bit-perfect output
 
 Audio quality inspection and USB DAC playback are split into two independently
@@ -330,6 +339,17 @@ top overflow/option buttons, tablet top navigation bar and tablet sidebar drawer
 use AGSL ports of the QuartzCore Liquid Glass shaders on Android 13+.
 `GlassPyramid` crops the live Apple Music backdrop to a half-resolution base and
 builds up to 6 mip levels using the clamped 13-tap QuartzCore filter.
+Each surface records the source once. A chain of image filters appends smaller
+tiles beside the base tile, preserving earlier levels without adding more
+display-list paths to the source. In compact mode only solid off-target gutters
+are cropped; the sampling grid and edge padding stay fixed. During a row
+animation eight alpha texels below the tiles carry four little-endian 16-bit
+values: left and right insets, vertical offset biased by 32768, and normalized
+button fade. This lets the shader read changing geometry without rebuilding its
+`RenderEffect`. Settled surfaces use ordinary uniforms. The two phone blur views
+keep their layout slots but unregister native pre-draw updates while live glass
+owns them; fallback rendering keeps the native controllers.
+
 `GlassShaders.REGULAR` evaluates the QuartzCore continuous-corner supercircle
 SDF in dp and applies the full background pipeline: contact ring shadow,
 backdrop-tinted Gaussian drop shadow, inner refraction with distance-ramped

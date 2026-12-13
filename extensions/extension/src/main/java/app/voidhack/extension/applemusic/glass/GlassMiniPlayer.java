@@ -32,7 +32,7 @@ final class GlassMiniPlayer implements View.OnAttachStateChangeListener,
     private final View target;
     private final Function<View, LiquidGlass.Backdrop> backdrop;
     private final IntConsumer onSwipe;
-    private final View blur;
+    private final GlassBlurSuppression blur;
     private final ViewGroup sheet;
     private final int contentId;
     private final GlassPlayerControlsTouch controlsTouch;
@@ -64,7 +64,7 @@ final class GlassMiniPlayer implements View.OnAttachStateChangeListener,
         this.target = target;
         this.backdrop = backdrop;
         this.onSwipe = onSwipe;
-        blur = LiquidGlass.find(root, "mini_player_blur");
+        blur = new GlassBlurSuppression(LiquidGlass.find(root, "mini_player_blur"));
         View sheetView = LiquidGlass.find(root, "player_sheet_container");
         sheet = sheetView instanceof ViewGroup ? (ViewGroup) sheetView : null;
         controlsTouch = sheet == null ? null : new GlassPlayerControlsTouch(sheet);
@@ -91,7 +91,7 @@ final class GlassMiniPlayer implements View.OnAttachStateChangeListener,
         if (transition != null && !root.isLayoutRequested() && !sheet.isLayoutRequested()
                 && !content.isLayoutRequested()) {
             updateTransition();
-        } else {
+        } else if (GlassPlayerMorph.isIntermediate(slideProgress) || (transition != null && transition.isRunning())) {
             // A sheet offset can move cached display lists without redrawing
             // them. Schedule a draw even if the host changed only its position.
             sheet.invalidate();
@@ -178,7 +178,7 @@ final class GlassMiniPlayer implements View.OnAttachStateChangeListener,
                     framePending = true;
                 }
             }
-            if (material.backdrop != null && blur != null) blur.setAlpha(0f);
+            blur.setActive(material.backdrop != null && content.getBackground() == material);
             if (transition != null && framePending) updateTransition();
             if (transition == null || !transition.isRunning()) {
                 boolean hovering = content.isShown() && content.isHovered();
@@ -206,15 +206,17 @@ final class GlassMiniPlayer implements View.OnAttachStateChangeListener,
             progress = GlassPlayerMorph.progressAt(sheet.getTop(), expanded, collapsed);
         }
         framePending = false;
-        if (!transition.isRunning() && transition.canAnimate(progress)) {
+        boolean running = transition.isRunning();
+        if (!running && transition.canAnimate(progress)) {
             touch.cancel();
             motion.stop();
         }
         transition.update(progress, material);
-        transition.invalidate();
+        if (running || transition.isRunning()) transition.invalidate();
     }
 
     private void release() {
+        blur.setActive(false);
         if (transition != null) {
             transitionPlayer.removeOnLayoutChangeListener(transitionLayout);
             content.removeOnLayoutChangeListener(transitionLayout);

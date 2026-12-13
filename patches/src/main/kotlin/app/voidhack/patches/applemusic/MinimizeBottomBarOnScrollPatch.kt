@@ -1,10 +1,15 @@
 package app.voidhack.patches.applemusic
 
+import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
+import app.morphe.patcher.methodCall
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
@@ -12,6 +17,19 @@ private const val CONTROLLER = "Lapp/voidhack/extension/applemusic/menus/BottomB
 private const val LISTENER = "Lapp/voidhack/extension/applemusic/menus/BottomBarScrollListener;"
 private const val RECYCLER = "Landroidx/recyclerview/widget/RecyclerView;"
 private const val VIEW = "Landroid/view/View;"
+private const val LYRICS_BACKGROUND = "Lcom/apple/android/music/player/LyricsBackgroundLayerView;"
+
+private object LyricsTimerTick : Fingerprint(
+    name = "run", parameters = emptyList(), returnType = "V",
+    filters = listOf(
+        methodCall(name = "getMediaBrowser"),
+        methodCall(name = "getPlaybackState", returnType = "I"),
+        methodCall(definingClass = LYRICS_FRAGMENT, parameters = listOf("I"), returnType = "J"),
+    ),
+    custom = { _, owner ->
+        "Ljava/lang/Runnable;" in owner.interfaces && owner.instanceFields.any { it.type == LYRICS_FRAGMENT }
+    },
+)
 
 @Suppress("unused")
 val minimizeBottomBarOnScrollPatch = bytecodePatch(
@@ -39,6 +57,33 @@ val minimizeBottomBarOnScrollPatch = bytecodePatch(
         PlayerSheetSlide.classDef.methods.single {
             it.name == "c" && it.parameterTypes == listOf(VIEW, "I") && it.returnType == "V"
         }.addInstruction(0, "invoke-static/range {p1 .. p2}, $CONTROLLER->onSheetState(${VIEW}I)V")
+
+        val tick = LyricsTimerTick.method
+        val fragment = LyricsTimerTick.classDef.instanceFields.single { it.type == LYRICS_FRAGMENT }
+        tick.addInstructionsWithLabels(0, """
+            iget-object v0, p0, $fragment
+            invoke-virtual {v0}, $LYRICS_FRAGMENT->getView()$VIEW
+            move-result-object v0
+            invoke-static {v0, p0}, $CONTROLLER->deferLyrics(${VIEW}Ljava/lang/Runnable;)Z
+            move-result v0
+            if-eqz v0, :continue_tick
+            return-void
+        """, ExternalLabel("continue_tick", tick.getInstruction(0)))
+
+        val resume = mutableClassDefBy(LYRICS_BACKGROUND).methods.single { method ->
+            method.parameterTypes.isEmpty() && method.returnType == "V" &&
+                method.implementation?.instructions?.count { instruction ->
+                    val call = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+                    call?.definingClass == "Landroid/animation/ValueAnimator;" && call.name == "resume"
+                } == 3
+        }
+        check(resume.implementation!!.registerCount > 1)
+        resume.addInstructionsWithLabels(0, """
+            invoke-static/range {p0 .. p0}, $CONTROLLER->keepBackgroundPaused($VIEW)Z
+            move-result v0
+            if-eqz v0, :resume_background
+            return-void
+        """, ExternalLabel("resume_background", resume.getInstruction(0)))
     }
 }
 

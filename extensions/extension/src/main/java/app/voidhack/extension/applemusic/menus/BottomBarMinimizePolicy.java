@@ -1,5 +1,7 @@
 package app.voidhack.extension.applemusic.menus;
 
+import java.util.function.Consumer;
+
 final class BottomBarMinimizePolicy<T> {
     enum State { EXPANDED, MINIMIZED }
 
@@ -7,10 +9,17 @@ final class BottomBarMinimizePolicy<T> {
     private boolean enabled = true;
     private boolean miniPlayerVisible;
     private boolean sheetCollapsed = true;
+    private final Consumer<Runnable> postLyrics;
+    private Runnable pendingLyrics;
+    private boolean resumePosted;
     private float distance;
     private T active;
     private T left;
     private T right;
+
+    BottomBarMinimizePolicy(Consumer<Runnable> postLyrics) {
+        this.postLyrics = postLyrics;
+    }
 
     State state() { return state; }
     T leftTab() { return left; }
@@ -28,13 +37,43 @@ final class BottomBarMinimizePolicy<T> {
         return true;
     }
 
-    boolean canMinimize() {
-        return enabled && active != null && miniPlayerVisible && sheetCollapsed;
+    private boolean collapsedPlayerVisible() {
+        return enabled && miniPlayerVisible && sheetCollapsed;
+    }
+
+    boolean canMinimize() { return active != null && collapsedPlayerVisible(); }
+
+    boolean shouldPauseBackground(float alpha, boolean hidden) {
+        return enabled && sheetCollapsed && (miniPlayerVisible || hidden) && alpha == 0f;
+    }
+
+    boolean deferLyrics(Runnable tick) {
+        if (!enabled || !sheetCollapsed || (!miniPlayerVisible && pendingLyrics == null)) {
+            discardLyrics();
+            return false;
+        }
+        pendingLyrics = tick;
+        return true;
+    }
+
+    void discardLyrics() { pendingLyrics = null; }
+
+    private void leaveMiniPlayer() {
+        expand();
+        if (pendingLyrics == null || resumePosted) return;
+        resumePosted = true;
+        postLyrics.accept(() -> {
+            resumePosted = false;
+            if (enabled && sheetCollapsed) return;
+            Runnable tick = pendingLyrics;
+            pendingLyrics = null;
+            if (tick != null) tick.run();
+        });
     }
 
     void setEnabled(boolean enabled) {
         this.enabled = enabled;
-        if (!enabled) expand();
+        if (!enabled) leaveMiniPlayer();
     }
 
     void setMiniPlayerVisible(boolean visible) {
@@ -42,9 +81,11 @@ final class BottomBarMinimizePolicy<T> {
         if (!visible) expand();
     }
 
-    void setSheetCollapsed(boolean collapsed) {
+    boolean setSheetCollapsed(boolean collapsed) {
+        if (sheetCollapsed == collapsed) return false;
         sheetCollapsed = collapsed;
-        if (!collapsed) expand();
+        if (!collapsed) leaveMiniPlayer();
+        return true;
     }
 
     void expand() {

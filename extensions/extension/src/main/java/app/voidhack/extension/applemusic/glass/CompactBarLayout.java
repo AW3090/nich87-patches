@@ -40,4 +40,11 @@ final class CompactBarLayout {
 
     float leftCenter() { return edge + size * 0.5f - left - miniWidth * 0.5f; }
     float rightCenter() { return search ? width - edge - size * 0.5f - left - miniWidth * 0.5f : 0f; }
+
+    boolean animating() { return lastProgress < 1f; }
+
+    long geometry() {
+        return (left & 0xffffL) | ((width - left - miniWidth & 0xffffL) << 16)
+                | ((buttonY + 32768L & 0xffffL) << 32) | ((long) Math.round(buttonAlpha * 65535f) << 48);
+    }
 }

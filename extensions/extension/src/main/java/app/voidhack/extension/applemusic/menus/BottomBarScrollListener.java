@@ -5,10 +5,11 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 
 import androidx.recyclerview.widget.RecyclerView;
 
-final class BottomBarScrollListener extends RecyclerView.OnScrollListener {
+final class BottomBarScrollListener extends RecyclerView.OnScrollListener implements ViewTreeObserver.OnScrollChangedListener {
     private final BottomBarMinimizer controller;
     private final View host;
     private final Rect hit = new Rect();
@@ -21,6 +22,8 @@ final class BottomBarScrollListener extends RecyclerView.OnScrollListener {
     private boolean released;
     private boolean couldScrollDown;
     private int pendingDy;
+    private ViewTreeObserver flingObserver;
+    private final Runnable finishFling = this::reset;
 
     BottomBarScrollListener(BottomBarMinimizer controller, View host) {
         this.controller = controller;
@@ -33,6 +36,11 @@ final class BottomBarScrollListener extends RecyclerView.OnScrollListener {
 
     void reset() {
         if (target instanceof RecyclerView list) remove(list);
+        if (flingObserver != null) {
+            if (flingObserver.isAlive()) flingObserver.removeOnScrollChangedListener(this);
+            flingObserver = null;
+            host.removeCallbacks(finishFling);
+        }
         target = null;
         vertical = released = false;
         pendingDy = 0;
@@ -66,7 +74,16 @@ final class BottomBarScrollListener extends RecyclerView.OnScrollListener {
             } else if (action == MotionEvent.ACTION_UP) {
                 released = true;
                 if (!vertical) reset();
-                else checkTop();
+                else if (target instanceof RecyclerView list) {
+                    if (list.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) {
+                        controller.scroll(list, 0f, !list.canScrollVertically(-1));
+                        reset();
+                    }
+                } else {
+                    flingObserver = host.getViewTreeObserver();
+                    flingObserver.addOnScrollChangedListener(this);
+                    onScrollChanged();
+                }
             } else if (action == MotionEvent.ACTION_MOVE) {
                 float delta = lastY - event.getY();
                 if (!vertical) {
@@ -94,12 +111,15 @@ final class BottomBarScrollListener extends RecyclerView.OnScrollListener {
         }
     }
 
-    void checkTop() {
-        if (target == null) return;
+    @Override public void onScrollChanged() {
+        if (flingObserver == null || target == null) return;
         if (!target.isShown()) reset();
-        else if (released && !target.canScrollVertically(-1) && target.canScrollVertically(1)) {
+        else if (!target.canScrollVertically(-1) && target.canScrollVertically(1)) {
             controller.scroll(target, 0f, true);
             reset();
+        } else {
+            host.removeCallbacks(finishFling);
+            host.postDelayed(finishFling, 160);
         }
     }
 
@@ -112,6 +132,7 @@ final class BottomBarScrollListener extends RecyclerView.OnScrollListener {
     @Override public void onScrollStateChanged(RecyclerView list, int state) {
         if (list == target && vertical && state == RecyclerView.SCROLL_STATE_IDLE) {
             controller.scroll(list, 0f, !list.canScrollVertically(-1));
+            if (released) reset();
         }
     }
 }

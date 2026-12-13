@@ -7,6 +7,7 @@ import android.graphics.Rect;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.view.animation.PathInterpolator;
 
@@ -18,7 +19,7 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
         ViewTreeObserver.OnPreDrawListener, ViewTreeObserver.OnGlobalLayoutListener,
         SharedPreferences.OnSharedPreferenceChangeListener {
     private static int tagKey = View.NO_ID;
-    private final BottomBarMinimizePolicy<View> policy = new BottomBarMinimizePolicy<>();
+    private final BottomBarMinimizePolicy<View> policy;
     private final Rect hit = new Rect();
     private final ViewGroup root;
     private final View sheet;
@@ -29,10 +30,15 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
     private final CompactBottomBar row;
     private final int searchId;
     private final int contentId;
+    private final int backgroundId;
     private final float density;
     private View decor;
     private ViewTreeObserver observer;
     private View content;
+    private View background;
+    private int backgroundRetries;
+    private boolean backgroundHidden;
+    private View lyrics;
     private View minimizedFrom;
     private int fixedTabId;
     private ValueAnimator animator;
@@ -42,6 +48,7 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
 
     private BottomBarMinimizer(ViewGroup root, ViewGroup navigation, View sheet, View host, View coordinator) {
         this.root = root;
+        policy = new BottomBarMinimizePolicy<>(this::postLyrics);
         this.navigation = navigation;
         this.sheet = sheet;
         this.coordinator = coordinator;
@@ -49,6 +56,7 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
         density = root.getResources().getDisplayMetrics().density;
         searchId = id(root, "top_level_search_page");
         contentId = id(root, "mini_player_content");
+        backgroundId = id(root, "background_layers");
         scrollListener = new BottomBarScrollListener(this, host);
         row = new CompactBottomBar(root, navigation, coordinator,
                 () -> openTab(policy.leftTab()), () -> openTab(policy.rightTab()));
@@ -90,12 +98,69 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
         else controller.suspend();
     }
 
+    // Only defer the lyrics fragment's scheduled UI tick. Replaying it reads
+    // the current playback position and schedules the next line normally.
+    public static boolean deferLyrics(View view, Runnable tick) {
+        if (tagKey == View.NO_ID || view == null || !view.isShown()) return false;
+        for (ViewParent parent = view.getParent(); parent instanceof View ancestor; parent = parent.getParent()) {
+            if (!(ancestor.getTag(tagKey) instanceof BottomBarMinimizer bar) || ancestor != bar.sheet) continue;
+            if (!bar.policy.deferLyrics(tick)) return false;
+            if (bar.lyrics != view) {
+                if (bar.lyrics != null) bar.lyrics.removeOnAttachStateChangeListener(bar);
+                bar.lyrics = view;
+                view.addOnAttachStateChangeListener(bar);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private void postLyrics(Runnable runnable) {
+        root.post(() -> {
+            if (lyrics == null || !lyrics.isAttachedToWindow() || !lyrics.isShown()
+                    || lyrics.getWindowVisibility() != View.VISIBLE) {
+                policy.discardLyrics();
+            }
+            runnable.run();
+        });
+    }
+
     private void suspend() {
-        policy.setSheetCollapsed(false);
+        if (!policy.setSheetCollapsed(false)) return;
+        restoreBackground();
         reset();
     }
 
+    public static boolean keepBackgroundPaused(View view) {
+        if (tagKey == View.NO_ID || view.getVisibility() != View.INVISIBLE) return false;
+        for (ViewParent parent = view.getParent(); parent instanceof View ancestor; parent = parent.getParent()) {
+            if (ancestor.getTag(tagKey) instanceof BottomBarMinimizer bar && ancestor == bar.sheet) {
+                return bar.background == view && bar.backgroundHidden;
+            }
+        }
+        return false;
+    }
+
+    // Restoring visibility restarts the native artwork blur, even at zero alpha.
+    // Keep it paused across tab changes and both sizes of the bottom bar.
+    private void updateBackground() {
+        if (background == null) return;
+        if (!policy.shouldPauseBackground(background.getAlpha(), backgroundHidden)) {
+            restoreBackground();
+        } else if (background.getVisibility() == View.VISIBLE) {
+            backgroundHidden = true;
+            background.setVisibility(View.INVISIBLE);
+        }
+    }
+
+    private void restoreBackground() {
+        if (!backgroundHidden) return;
+        backgroundHidden = false;
+        if (background.getVisibility() == View.INVISIBLE) background.setVisibility(View.VISIBLE);
+    }
+
     @Override public void onViewAttachedToWindow(View view) {
+        if (view != root) return;
         decor = root.getRootView();
         decor.setTag(tagKey, this);
         observer = root.getViewTreeObserver();
@@ -106,6 +171,12 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
     }
 
     @Override public void onViewDetachedFromWindow(View view) {
+        if (lyrics != null) {
+            lyrics.removeOnAttachStateChangeListener(this);
+            lyrics = null;
+            policy.discardLyrics();
+        }
+        if (view != root) return;
         preferences.unregisterOnSharedPreferenceChangeListener(this);
         if (observer.isAlive()) {
             observer.removeOnPreDrawListener(this);
@@ -114,6 +185,8 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
         observer = null;
         if (decor.getTag(tagKey) == this) decor.setTag(tagKey, null);
         decor = null;
+        restoreBackground();
+        background = null;
         reset();
         row.release();
         content = null;
@@ -127,6 +200,7 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
         fixedTabId = fixed.isEmpty() ? View.NO_ID : id(root, fixed);
         enabled = store.getBoolean(PatchSettings.MINIMIZE_BOTTOM_BAR, true);
         policy.setEnabled(enabled);
+        if (!enabled) restoreBackground();
         reset();
         root.invalidate();
     }
@@ -152,6 +226,10 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
     @Override public void onGlobalLayout() {
         // The host can lay out the original full-width player again, e.g. on a track change.
         layoutPending = row.active();
+        if (enabled && content != null && background == null && backgroundRetries > 0) {
+            backgroundRetries--;
+            background = sheet.findViewById(backgroundId);
+        }
     }
 
     @Override public boolean onPreDraw() {
@@ -159,7 +237,12 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
         View current = content == null || !content.isAttachedToWindow() ? sheet.findViewById(contentId) : content;
         if (current != content || (minimizedFrom != null && !minimizedFrom.isShown())) {
             reset();
+        }
+        if (current != content || (background != null && !background.isAttachedToWindow())) {
+            restoreBackground();
             content = current;
+            background = current == null ? null : sheet.findViewById(backgroundId);
+            backgroundRetries = 4;
         }
         updateTabs();
         boolean visible = content != null && content.isShown() && content.getAlpha() > 0f
@@ -167,12 +250,10 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
                 && navigation.getTranslationY() < 1f && navigation.getVisibility() != View.GONE
                 && (row.active() || navigation.isShown());
         policy.setMiniPlayerVisible(visible);
+        updateBackground();
         if (!policy.canMinimize()) {
             if (row.active()) reset();
-        } else {
-            scrollListener.checkTop();
-            if (layoutPending && row.active()) row.layout(progress);
-        }
+        } else if (layoutPending && row.active()) row.layout(progress);
         layoutPending = false;
         return true;
     }

@@ -25,6 +25,7 @@ final class GlassController implements View.OnAttachStateChangeListener,
     final GlassLensDrawable lens;
     final GlassTouch touch;
     final GlassSurfaceMotion surfaceMotion;
+    GlassBlurSuppression nativeBlur;
     final GlassSpring position = new GlassSpring(520f, 0.78f, 0.15f);
     final GlassSpring width = new GlassSpring(520f, 0.85f, 0.15f);
     final GlassSpring pressure = new GlassSpring(400f, 0.72f, 0.001f);
@@ -77,6 +78,7 @@ final class GlassController implements View.OnAttachStateChangeListener,
     @Override public void onViewAttachedToWindow(View view) { attach(); }
 
     @Override public void onViewDetachedFromWindow(View view) {
+        if (nativeBlur != null) nativeBlur.setActive(false);
         if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
         observer = null;
         if (navigation.getParent() instanceof ViewGroup) {
@@ -103,6 +105,7 @@ final class GlassController implements View.OnAttachStateChangeListener,
     }
 
     @Override public boolean onPreDraw() {
+        if (nativeBlur != null) nativeBlur.setActive(navigation.getBackground() == material);
         if (navigation.getVisibility() != View.VISIBLE && !touch.active()) return true;
         if (material.backdrop != null && navigation.isShown()) {
             // The player sheet translates the bar without re-recording its background.

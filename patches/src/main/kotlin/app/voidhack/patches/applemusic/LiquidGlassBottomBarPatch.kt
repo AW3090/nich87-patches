@@ -224,6 +224,7 @@ val liquidGlassBottomBarPatch = bytecodePatch(
             "invoke-static/range {p1 .. p1}, $EXTENSION->install(Landroid/view/View;)V",
         )
         val blur = mutableClassDefBy(BLUR_VIEW)
+        blur.addBlurUpdateBridge()
         val setup = blur.methods.singleOrNull { it.parameterTypes == listOf(BLUR_TARGET) } ?: run {
             val helper = MusicContentViewCreated.method.instructions.mapNotNull {
                 (it as? ReferenceInstruction)?.reference as? MethodReference
@@ -258,6 +259,22 @@ val liquidGlassBottomBarPatch = bytecodePatch(
             return v0
         """, ExternalLabel("native", dispatch.getInstruction(0)))
     }
+}
+
+private fun MutableClass.addBlurUpdateBridge() {
+    val detach = methods.single { it.name == "onDetachedFromWindow" }.instructions.toList()
+    val controller = detach.filter { it.opcode == Opcode.IGET_OBJECT }
+        .map { (it as ReferenceInstruction).reference as FieldReference }.single { it.definingClass == BLUR_VIEW }
+    val toggle = detach.filter { it.opcode == Opcode.INVOKE_INTERFACE }
+        .map { (it as ReferenceInstruction).reference as MethodReference }.single {
+            it.definingClass == controller.type && it.parameterTypes == listOf("Z") && it.returnType == controller.type
+        }
+    interfaces.add("Lapp/voidhack/extension/applemusic/glass/LiquidGlass\$NativeBlur;")
+    addPlayerMethod("glassAutoUpdate", listOf("Z"), "V", 3, """
+        iget-object v0, p0, $controller
+        invoke-interface {v0, p1}, $toggle
+        return-void
+    """)
 }
 
 private data class MaterialComposeRefs(

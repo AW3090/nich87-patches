@@ -49,4 +49,21 @@ public class CompactBarLayoutTest {
         assertEquals(1f, row.buttonAlpha, 0f);
         assertEquals(1f, row.buttonScale, 0f);
     }
+
+    @Test public void animationDataPreservesBothInsetsSignedTravelAndFade() {
+        for (boolean search : new boolean[] {false, true}) {
+            CompactBarLayout row = new CompactBarLayout(1483, 202, 59, 30, search);
+            for (int step = 0; step <= 100; step++) {
+                row.update(step / 100f, 303);
+                long geometry = row.geometry();
+                int left = (int) geometry & 65535;
+                int right = (int) (geometry >>> 16) & 65535;
+                assertEquals(row.miniWidth, row.width - left - right);
+                assertEquals(row.left, left);
+                assertEquals(row.buttonY, ((int) (geometry >>> 32) & 65535) - 32768);
+                assertEquals(row.buttonAlpha, (geometry >>> 48) / 65535f, 0.000008f);
+                assertEquals(step < 100, row.animating());
+            }
+        }
+    }
 }

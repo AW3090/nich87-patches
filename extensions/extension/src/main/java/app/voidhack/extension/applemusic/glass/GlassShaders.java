@@ -7,12 +7,15 @@ package app.voidhack.extension.applemusic.glass;
 final class GlassShaders {
     private GlassShaders() {}
 
-    // RenderEffect shades at the input size. Replicate each filtered sample across its
-    // 2x2 source cell so drawing the node at 0.5x lands squarely on that filtered texel.
     static final String DOWNSAMPLE = """
             uniform shader scene;
+            uniform float2 tileSize;
+            uniform float2 crop;
             half4 main(float2 px) {
-                float2 p = floor(px * 0.5) * 2.0 + 1.0;
+                if (px.x >= tileSize.x || px.y >= tileSize.y) return half4(0.0);
+                float2 p = floor(px) * 2.0 + 1.0;
+                p.x = clamp(p.x - crop.x, 1.0, 2.0 * (tileSize.x - crop.x) - 1.0);
+                p.y = min(p.y, crop.y - 1.0);
                 return (scene.eval(p + float2(-0.5, -0.5)) + scene.eval(p + float2(0.5, -0.5))
                       + scene.eval(p + float2(-0.5, 0.5)) + scene.eval(p + float2(0.5, 0.5))) * 0.25;
             }
@@ -21,14 +24,19 @@ final class GlassShaders {
     // QuartzCore 13-tap backdrop mip downsample (blur-pyramid.glsl).
     static final String MIP = """
             uniform shader scene;
-            uniform float2 inputSize;
+            uniform float4 inputTile;
+            uniform float2 outputOrigin;
 
             float4 sampleClamped(float2 p) {
-                return float4(scene.eval(clamp(p, float2(0.5), max(inputSize - 0.5, float2(0.5)))));
+                return float4(scene.eval(inputTile.xy + clamp(p, float2(0.5), inputTile.zw - 0.5)));
             }
 
             half4 main(float2 px) {
-                float2 p = floor(px * 0.5) * 2.0 + 1.0;
+                float2 local = px - outputOrigin;
+                if (local.x < 0.0 || local.y < 0.0 || local.x >= inputTile.z * 0.5 || local.y >= inputTile.w * 0.5) {
+                    return scene.eval(px);
+                }
+                float2 p = floor(local) * 2.0 + 1.0;
                 const float INNER_OFFSET = 1.96008503;
                 const float OUTER_OFFSET = 3.92067599;
                 const float CENTER_WEIGHT = 0.10549700;
@@ -237,6 +245,14 @@ final class GlassShaders {
             uniform float lastLevel;
             uniform float4 buttons;       // left/right center x, center y, diameter relative to the player
             uniform float4 buttonMotion;  // fade, player translation x, player scale x/y
+            uniform float3 compactRow;
+
+            float rowValue(float column) {
+                float rowY = captureSize.y * 0.5 + 0.5;
+                float lo = floor(float(atlas.eval(float2(column + 0.5, rowY)).a) * 255.0 + 0.5);
+                float hi = floor(float(atlas.eval(float2(column + 1.5, rowY)).a) * 255.0 + 0.5);
+                return hi * 256.0 + lo;
+            }
 
             float4 levelAt(float2 p, int i) {
                 float4 level = levels[0];
@@ -261,6 +277,8 @@ final class GlassShaders {
             uniform shader scene;
             const float4 buttons = float4(0.0);
             const float4 buttonMotion = float4(0.0);
+            const float3 compactRow = float3(0.0);
+            float rowValue(float column) { return 0.0; }
 
             float4 backdrop4(float2 p, float lod) {
                 return float4(scene.eval(clamp(p, float2(0.5), captureSize - 0.5)));
@@ -345,16 +363,32 @@ final class GlassShaders {
             half4 main(float2 px) {
                 float2 pPx = px - center;
                 float2 shape = extent;
+                float4 circles = buttons;
+                float fade = buttonMotion.x;
+                if (compactRow.x > 0.0) {
+                    float left = rowValue(0.0);
+                    float right = rowValue(2.0);
+                    float offset = (left - right) * 0.5;
+                    shape.x -= left + right;
+                    pPx.x -= offset;
+                    fade = rowValue(6.0) / 65535.0;
+                    if (fade > 0.0) {
+                        float side = (extent.x - compactRow.x) * 0.5 - compactRow.y;
+                        circles = float4(-side - offset, compactRow.z > 0.0 ? side - offset : 0.0,
+                                rowValue(4.0) - 32768.0 + (compactRow.x - extent.y) * 0.5,
+                                compactRow.x * (0.7 + 0.3 * fade));
+                    }
+                }
                 bool button = false;
-                if (buttons.w > 0.0) {
+                if (circles.w > 0.0) {
                     // Shade the nearest shape once. Undo the player's press transform
                     // for the two circles, which stay aligned with their own icons.
-                    float x = pPx.x < 0.0 ? buttons.x : buttons.y;
-                    float2 local = pPx * buttonMotion.zw + float2(buttonMotion.y - x, -buttons.z);
-                    float2 cap = float2(max(abs(pPx.x) - (extent.x - extent.y) * 0.5, 0.0), pPx.y);
-                    if (x != 0.0 && length(local) - buttons.w * 0.5 < length(cap) - extent.y * 0.5) {
+                    float x = pPx.x < 0.0 ? circles.x : circles.y;
+                    float2 local = pPx * buttonMotion.zw + float2(buttonMotion.y - x, -circles.z);
+                    float2 cap = float2(max(abs(pPx.x) - (shape.x - shape.y) * 0.5, 0.0), pPx.y);
+                    if (x != 0.0 && length(local) - circles.w * 0.5 < length(cap) - shape.y * 0.5) {
                         pPx = local;
-                        shape = float2(buttons.w);
+                        shape = float2(circles.w);
                         button = true;
                     }
                 }
@@ -539,7 +573,7 @@ final class GlassShaders {
                 }
 
                 float finalA = lgSaturate(composed.a);
-                return half4(clamp(composed.rgb, 0.0, finalA), finalA) * half(button ? buttonMotion.x : 1.0);
+                return half4(clamp(composed.rgb, 0.0, finalA), finalA) * half(button ? fade : 1.0);
             }
             """;
 
