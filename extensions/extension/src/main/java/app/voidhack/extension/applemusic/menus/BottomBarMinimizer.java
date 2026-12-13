@@ -15,7 +15,8 @@ import app.voidhack.extension.applemusic.glass.GlassPlayerSheet;
 import app.voidhack.extension.applemusic.library.PatchSettings;
 
 public final class BottomBarMinimizer implements View.OnAttachStateChangeListener,
-        ViewTreeObserver.OnPreDrawListener, SharedPreferences.OnSharedPreferenceChangeListener {
+        ViewTreeObserver.OnPreDrawListener, ViewTreeObserver.OnGlobalLayoutListener,
+        SharedPreferences.OnSharedPreferenceChangeListener {
     private static int tagKey = View.NO_ID;
     private final BottomBarMinimizePolicy<View> policy = new BottomBarMinimizePolicy<>();
     private final Rect hit = new Rect();
@@ -37,6 +38,7 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
     private ValueAnimator animator;
     private float progress;
     private boolean enabled;
+    private boolean layoutPending;
 
     private BottomBarMinimizer(ViewGroup root, ViewGroup navigation, View sheet, View host, View coordinator) {
         this.root = root;
@@ -98,13 +100,17 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
         decor.setTag(tagKey, this);
         observer = root.getViewTreeObserver();
         observer.addOnPreDrawListener(this);
+        observer.addOnGlobalLayoutListener(this);
         preferences.registerOnSharedPreferenceChangeListener(this);
         onSharedPreferenceChanged(preferences, PatchSettings.MINIMIZE_BOTTOM_BAR);
     }
 
     @Override public void onViewDetachedFromWindow(View view) {
         preferences.unregisterOnSharedPreferenceChangeListener(this);
-        if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+        if (observer.isAlive()) {
+            observer.removeOnPreDrawListener(this);
+            observer.removeOnGlobalLayoutListener(this);
+        }
         observer = null;
         if (decor.getTag(tagKey) == this) decor.setTag(tagKey, null);
         decor = null;
@@ -143,6 +149,11 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
         if (policy.updateTabs(active, fixed, search)) reset();
     }
 
+    @Override public void onGlobalLayout() {
+        // The host can lay out the original full-width player again, e.g. on a track change.
+        layoutPending = row.active();
+    }
+
     @Override public boolean onPreDraw() {
         if (!enabled) return true;
         View current = content == null || !content.isAttachedToWindow() ? sheet.findViewById(contentId) : content;
@@ -160,8 +171,9 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
             if (row.active()) reset();
         } else {
             scrollListener.checkTop();
-            if (row.active()) row.layout(progress);
+            if (layoutPending && row.active()) row.layout(progress);
         }
+        layoutPending = false;
         return true;
     }
 

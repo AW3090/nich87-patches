@@ -151,6 +151,7 @@ public final class LiquidGlass {
     }
 
     interface Backdrop {
+        void setCompactRow(CompactBarLayout frame);
         boolean draw(Canvas canvas, RectF bounds, float cornerRadius, boolean dark, float parallax,
                      float engagement, int opacity);
         default boolean draw(Canvas canvas, RectF bounds, float cornerRadius, boolean dark, float parallax,

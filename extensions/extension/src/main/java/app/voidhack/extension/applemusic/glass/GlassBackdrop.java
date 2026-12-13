@@ -45,6 +45,7 @@ final class GlassBackdrop implements LiquidGlass.Backdrop {
     private float surfaceSelAlpha;
     private boolean surfaceDark;
     private GlassAppearance surfaceAppearance;
+    private CompactBarLayout compact;
     private final Paint tabInk = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF bar = new RectF();
     private final PorterDuffColorFilter activeDark = new PorterDuffColorFilter(
@@ -76,6 +77,12 @@ final class GlassBackdrop implements LiquidGlass.Backdrop {
         indicatorPortal.setProjectionReceiver(true);
     }
 
+    @Override public void setCompactRow(CompactBarLayout frame) {
+        compact = frame;
+        surfaceAppearance = null;
+        navigation.invalidate();
+    }
+
     @Override public boolean draw(Canvas canvas, RectF bounds, float cornerRadius, boolean dark,
                                   float parallax, float engagement, int opacity) {
         return draw(canvas, bounds, cornerRadius, dark, parallax, engagement, opacity, null, 0f);
@@ -94,7 +101,7 @@ final class GlassBackdrop implements LiquidGlass.Backdrop {
 
     private void drawSurface(Canvas canvas, RectF bounds, int padding) {
         int save = canvas.save();
-        canvas.translate(bounds.left - padding, bounds.top - padding);
+        canvas.translate(bounds.left - padding - (compact == null ? 0 : compact.left), bounds.top - padding);
         canvas.drawRenderNode(surface);
         canvas.restoreToCount(save);
     }
@@ -122,8 +129,12 @@ final class GlassBackdrop implements LiquidGlass.Backdrop {
 
         target.getLocationOnScreen(targetLocation);
         navigation.getLocationOnScreen(navigationLocation);
-        boolean resized = pyramid.record(surface, (int) Math.ceil(width) + padding * 2, (int) Math.ceil(height) + padding * 2,
-                padding - bounds.left - navigationLocation[0] + targetLocation[0],
+        // Keep a single full-row crop throughout the animation. Only the shapes
+        // move inside it, so squeezing the player never resizes the mip levels.
+        int captureWidth = compact == null ? (int) Math.ceil(width) : compact.width;
+        int originX = padding + (compact == null ? 0 : compact.left);
+        boolean resized = pyramid.record(surface, captureWidth + padding * 2, (int) Math.ceil(height) + padding * 2,
+                originX - bounds.left - navigationLocation[0] + targetLocation[0],
                 padding - bounds.top - navigationLocation[1] + targetLocation[1],
                 dark ? Color.BLACK : Color.WHITE, maxRadius,
                 target.getWindowToken() != navigation.getWindowToken());
@@ -148,7 +159,15 @@ final class GlassBackdrop implements LiquidGlass.Backdrop {
         pyramid.setUniforms(surfaceOptics);
         surfaceOptics.setFloatUniform("extent", width, height);
         surfaceOptics.setFloatUniform("cornerRadius", cornerRadius);
-        surfaceOptics.setFloatUniform("center", padding + width / 2f, padding + height / 2f);
+        surfaceOptics.setFloatUniform("center", originX + width / 2f, padding + height / 2f);
+        if (compact != null && compact.buttonAlpha > 0f) {
+            surfaceOptics.setFloatUniform("buttons", compact.leftCenter(), compact.rightCenter(),
+                    compact.buttonY + (compact.size - height) * 0.5f, compact.size * compact.buttonScale);
+            surfaceOptics.setFloatUniform("buttonMotion", compact.buttonAlpha, navigation.getTranslationX(),
+                    navigation.getScaleX(), navigation.getScaleY());
+        } else {
+            surfaceOptics.setFloatUniform("buttons", 0f, 0f, 0f, 0f);
+        }
         surfaceOptics.setFloatUniform("density", density);
         surfaceOptics.setFloatUniform("dark", dark ? 1f : 0f);
         surfaceOptics.setFloatUniform("blurScale", appearance.blurScale);

@@ -123,7 +123,10 @@ final class GlassMiniPlayer implements View.OnAttachStateChangeListener,
     }
 
     @Override public boolean onPreDraw() {
-        View current = contentId == 0 ? null : root.findViewById(contentId);
+        View current = content;
+        if (contentId != 0 && (current == null || !current.isAttachedToWindow())) {
+            current = (sheet == null ? root : sheet).findViewById(contentId);
+        }
         if (current != content) {
             release();
             content = current;

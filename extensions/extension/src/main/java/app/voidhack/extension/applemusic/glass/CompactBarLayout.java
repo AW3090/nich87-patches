@@ -1,0 +1,43 @@
+package app.voidhack.extension.applemusic.glass;
+
+/** Pixel geometry shared by the native controls and the glass behind them. */
+final class CompactBarLayout {
+    final int width;
+    final int size;
+    private final int gap;
+    final int edge;
+    final boolean search;
+    int left;
+    int miniWidth;
+    int shift;
+    int buttonY;
+    float buttonAlpha;
+    float buttonScale;
+    private float lastProgress = Float.NaN;
+
+    CompactBarLayout(int width, int size, int gap, int edge, boolean search) {
+        this.width = width;
+        this.size = size;
+        this.gap = gap;
+        this.edge = edge;
+        this.search = search;
+    }
+
+    boolean update(float progress, int travelY) {
+        if (progress == lastProgress && travelY == shift + buttonY) return false;
+        lastProgress = progress;
+        float travel = progress * progress * (3f - 2f * progress) - 0.07f * (float) Math.sin(2d * Math.PI * progress);
+        shift = Math.round(travel * travelY);
+        buttonY = travelY - shift;
+        // Make room for each circle before it fades in alongside the player.
+        float squeeze = progress * (2f - progress);
+        left = Math.round((edge + size + gap) * squeeze);
+        miniWidth = width - left - Math.round((edge + (search ? size + gap : 0)) * squeeze);
+        buttonAlpha = Math.max(0f, (progress - 0.45f) / 0.55f);
+        buttonScale = 0.7f + 0.3f * buttonAlpha;
+        return true;
+    }
+
+    float leftCenter() { return edge + size * 0.5f - left - miniWidth * 0.5f; }
+    float rightCenter() { return search ? width - edge - size * 0.5f - left - miniWidth * 0.5f : 0f; }
+}

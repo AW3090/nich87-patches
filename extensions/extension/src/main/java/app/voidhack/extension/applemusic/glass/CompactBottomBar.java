@@ -16,7 +16,6 @@ public final class CompactBottomBar {
     private final View coordinator;
     private final View navBlur;
     private final View miniBlur;
-    private final View target;
     private final ImageButton leftButton;
     private final ImageButton searchButton;
     private final Rect miniBounds = new Rect();
@@ -25,18 +24,20 @@ public final class CompactBottomBar {
     private final int size;
     private final int gap;
     private View mini;
+    private View hiddenBackground;
     private View previous;
     private View next;
     private View play;
     private int previousVisibility;
     private int nextVisibility;
     private int playMargin;
-    private int rightInset;
-    private int edgeInset;
+    private CompactBarLayout frame;
+    private LiquidGlass.Backdrop glass;
     private float previousAlpha;
     private float nextAlpha;
     private float navAlpha;
     private float blurAlpha;
+    private boolean fadeBlur;
     private float playerOffset;
     private float appliedOffset;
 
@@ -46,7 +47,6 @@ public final class CompactBottomBar {
         this.coordinator = coordinator;
         navBlur = LiquidGlass.find(root, "bottom_nav_blur");
         miniBlur = LiquidGlass.find(root, "mini_player_blur");
-        target = LiquidGlass.find(root, "blur_target");
         size = dp(48);
         gap = dp(14);
         leftButton = createButton(left);
@@ -66,7 +66,7 @@ public final class CompactBottomBar {
         return button;
     }
 
-    private boolean configure(ImageButton button, View item, ColorStateList tint) {
+    private boolean configure(ImageButton button, View item, ColorStateList tint, boolean sharedGlass) {
         if (!(LiquidGlass.find(item, "navigation_bar_item_icon_view") instanceof ImageView icon)
                 || icon.getDrawable() == null || icon.getDrawable().getConstantState() == null) return false;
         Drawable image = icon.getDrawable().getConstantState().newDrawable(root.getResources()).mutate();
@@ -78,11 +78,13 @@ public final class CompactBottomBar {
         button.setContentDescription(item.isSelected() ? PatchSettings.label(root.getContext(), "expand_bottom_bar")
                 : item.getContentDescription());
         button.setStateDescription(item.isSelected() ? item.getContentDescription() : null);
-        if (navigation.getBackground() instanceof GlassDrawable material && target != null) {
-            if (!(button.getBackground() instanceof GlassDrawable)) {
-                button.setBackground(new GlassDrawable(button, LiquidGlass.backdrop(target, button)));
-            }
-            ((GlassDrawable) button.getBackground()).dark = material.dark;
+        if (sharedGlass) {
+            // The mini-player draws the whole row. Keep each native icon and touch target independent.
+            button.setBackground(null);
+        } else if (navigation.getBackground() instanceof GlassDrawable material) {
+            GlassDrawable fallback = new GlassDrawable(button, null);
+            fallback.dark = material.dark;
+            button.setBackground(fallback);
         } else {
             int drawable = root.getResources().getIdentifier("bg_apple_material", "drawable", root.getContext().getPackageName());
             if (drawable != 0) button.setBackgroundResource(drawable);
@@ -101,12 +103,22 @@ public final class CompactBottomBar {
         } catch (ReflectiveOperationException ignored) {
             tint = null;
         }
-        if (!configure(leftButton, left, tint)) return false;
-        rightInset = search != null && configure(searchButton, search, tint) ? size + gap : 0;
-        int spare = content.getWidth() - size - gap - rightInset - dp(112);
+        LiquidGlass.Backdrop backdrop = content.getBackground() instanceof GlassDrawable material
+                ? material.backdrop : null;
+        if (!configure(leftButton, left, tint, backdrop != null)) return false;
+        boolean showSearch = search != null && configure(searchButton, search, tint, backdrop != null);
+        int spare = content.getWidth() - (size + gap) * (showSearch ? 2 : 1) - dp(112);
         if (spare < 0) return false;
-        edgeInset = Math.min(dp(7), spare / 2);
+        glass = backdrop;
+        frame = new CompactBarLayout(content.getWidth(), size, gap, Math.min(dp(7), spare / 2), showSearch);
         mini = content;
+        // The collapsed sheet's transparent artwork still blurs bitmaps on the
+        // UI thread. Let its native visibility callback pause that animation.
+        View background = LiquidGlass.find(coordinator, "background_layers");
+        if (background != null && background.getVisibility() == View.VISIBLE && background.getAlpha() == 0f) {
+            hiddenBackground = background;
+            background.setVisibility(View.INVISIBLE);
+        }
         parent.getDrawingRect(parentBounds);
         root.offsetDescendantRectToMyCoords(parent, parentBounds);
         saveBounds(mini, miniBounds);
@@ -126,7 +138,8 @@ public final class CompactBottomBar {
             playMargin = margins.getMarginStart();
         }
         navAlpha = navigation.getAlpha();
-        if (navBlur != null) blurAlpha = navBlur.getAlpha();
+        fadeBlur = navBlur != null && navBlur.getVisibility() == View.VISIBLE;
+        if (fadeBlur) blurAlpha = navBlur.getAlpha();
         playerOffset = appliedOffset = coordinator.getTranslationY();
         return true;
     }
@@ -168,47 +181,49 @@ public final class CompactBottomBar {
         }
     }
 
-    private static void showButton(ImageButton button, int left, int top, float alpha) {
+    private void showButton(ImageButton button, int left, int top) {
         button.setX(left);
         button.setY(top);
-        float scale = 0.7f + 0.3f * alpha;
-        button.setScaleX(scale);
-        button.setScaleY(scale);
-        button.setAlpha(alpha);
-        button.setVisibility(alpha > 0f ? View.VISIBLE : View.INVISIBLE);
+        button.setScaleX(frame.buttonScale);
+        button.setScaleY(frame.buttonScale);
+        button.setAlpha(frame.buttonAlpha);
+        button.setVisibility(frame.buttonAlpha > 0f ? View.VISIBLE : View.INVISIBLE);
     }
 
     public void layout(float progress) {
         if (mini == null) return;
-        float travel = progress * progress * (3f - 2f * progress) - 0.07f * (float) Math.sin(2d * Math.PI * progress);
         int rowTop = navigation.getTop() + (navigation.getHeight() - size) / 2;
-        int shift = Math.round(travel * (rowTop - parentBounds.top - miniBounds.top));
-        // Make room for each circle before it fades in alongside the player.
-        float squeeze = progress * (2f - progress);
-        int left = miniBounds.left + Math.round((edgeInset + size + gap) * squeeze);
-        int width = miniBounds.right - Math.round((edgeInset + rightInset) * squeeze) - left;
+        boolean changed = frame.update(progress, rowTop - parentBounds.top - miniBounds.top);
+        int left = miniBounds.left + frame.left;
+        if (changed && glass != null) glass.setCompactRow(frame);
         compactControls(progress);
         // Move the sheet's touch boundary too. The list must receive touches in the
         // space that the full-width mini-player used to occupy.
-        appliedOffset = playerOffset + shift;
+        appliedOffset = playerOffset + frame.shift;
         coordinator.setTranslationY(appliedOffset);
-        place(mini, left, miniBounds.top, width, miniBounds.height());
+        place(mini, left, miniBounds.top, frame.miniWidth, miniBounds.height());
         if (miniBlur != null && miniBlur.getVisibility() == View.VISIBLE) {
-            place(miniBlur, parentBounds.left + left, parentBounds.top + miniBounds.top + shift, width, miniBounds.height());
+            place(miniBlur, parentBounds.left + left, parentBounds.top + miniBounds.top + frame.shift,
+                    frame.miniWidth, miniBounds.height());
         }
         float navFade = Math.max(0f, 1f - progress / 0.55f);
         navigation.setAlpha(navAlpha * navFade);
         navigation.setVisibility(navFade == 0f ? View.INVISIBLE : View.VISIBLE);
-        if (navBlur != null) navBlur.setAlpha(blurAlpha * navFade);
-        float buttonFade = Math.max(0f, (progress - 0.45f) / 0.55f);
-        showButton(leftButton, parentBounds.left + miniBounds.left + edgeInset, rowTop, buttonFade);
-        if (rightInset > 0) {
-            showButton(searchButton, parentBounds.left + miniBounds.right - edgeInset - size, rowTop, buttonFade);
+        if (fadeBlur) {
+            navBlur.setAlpha(blurAlpha * navFade);
+            navBlur.setVisibility(navFade == 0f ? View.INVISIBLE : View.VISIBLE);
+        }
+        showButton(leftButton, parentBounds.left + miniBounds.left + frame.edge, rowTop);
+        if (frame.search) {
+            showButton(searchButton, parentBounds.left + miniBounds.right - frame.edge - size, rowTop);
         }
     }
 
     public void restore() {
         if (mini == null) return;
+        if (glass != null) glass.setCompactRow(null);
+        glass = null;
+        frame = null;
         // Apple Music independently moves the coordinator offscreen when the queue disappears.
         if (coordinator.getTranslationY() == appliedOffset) coordinator.setTranslationY(playerOffset);
         compactControls(0f);
@@ -216,7 +231,14 @@ public final class CompactBottomBar {
         if (miniBlur != null) place(miniBlur, blurBounds.left, blurBounds.top, blurBounds.width(), blurBounds.height());
         navigation.setAlpha(navAlpha);
         if (navigation.getVisibility() == View.INVISIBLE) navigation.setVisibility(View.VISIBLE);
-        if (navBlur != null) navBlur.setAlpha(blurAlpha);
+        if (fadeBlur) {
+            navBlur.setAlpha(blurAlpha);
+            if (navBlur.getVisibility() == View.INVISIBLE) navBlur.setVisibility(View.VISIBLE);
+        }
+        if (hiddenBackground != null) {
+            if (hiddenBackground.getVisibility() == View.INVISIBLE) hiddenBackground.setVisibility(View.VISIBLE);
+            hiddenBackground = null;
+        }
         leftButton.setVisibility(View.INVISIBLE);
         searchButton.setVisibility(View.INVISIBLE);
         mini = previous = next = play = null;
@@ -228,9 +250,6 @@ public final class CompactBottomBar {
     }
 
     private static void release(ImageButton button) {
-        if (button.getBackground() instanceof GlassDrawable material && material.backdrop != null) {
-            material.backdrop.release();
-        }
         button.setBackground(null);
         button.setImageDrawable(null);
     }
