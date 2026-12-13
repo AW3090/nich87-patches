@@ -97,6 +97,24 @@ layout behaviors intact.
 an overflow button, which stays hidden on phones. Wider layouts are unchanged.
 Apple Music controls the button's availability and restart/skip behavior.
 
+### Minimize bottom bar on scroll
+
+Select the optional `Minimize bottom bar on scroll` patch to combine the phone
+tab bar and mini-player into one row as you scroll down. Scroll back up or tap
+the left button to expand the bar. With no active mini-player, Apple Music
+keeps its usual navigation.
+
+In **Settings → Nich87 Patches → Appearance and controls**, choose **Left button
+when minimized**. The default follows the current tab. Choose a specific tab
+to keep a shortcut to it on the left. Tapping that shortcut opens the tab
+unless it is already selected. If the chosen tab becomes unavailable, the
+button follows the current tab again. Search appears on the right unless it
+is selected, hidden or already on the left.
+
+The compact row keeps the native artwork, title, artist and play/pause control.
+Expanding restores the track buttons, including the optional previous button.
+The patch works with or without `Liquid Glass bottom bar`.
+
 ### Audio quality signal path & USB DAC bit-perfect output
 
 Audio quality inspection and USB DAC playback are split into two independently

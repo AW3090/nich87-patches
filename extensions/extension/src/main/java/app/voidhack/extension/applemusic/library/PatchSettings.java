@@ -4,11 +4,14 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
+import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.Toast;
 
 import app.voidhack.extension.applemusic.appearance.SettingsPage;
@@ -24,6 +27,8 @@ import java.util.Collections;
 import java.util.List;
 
 public final class PatchSettings {
+    public static final String MINIMIZE_BOTTOM_BAR = "minimize_bottom_bar";
+    public static final String MINIMIZED_LEFT_TAB = "minimized_left_tab";
     private static final String TITLE = "Nich87 Patches";
     private static final String GITHUB_PROFILE = "https://github.com/Nich87";
     private static WeakReference<Activity> owner = new WeakReference<>(null);
@@ -34,6 +39,7 @@ public final class PatchSettings {
     static boolean customFont() { return false; }
     static boolean navigation() { return false; }
     static boolean liquidGlass() { return false; }
+    static boolean minimizeBottomBar() { return false; }
     static boolean immersive() { return false; }
     static boolean lyrics() { return false; }
     static boolean libraryTools() { return false; }
@@ -56,7 +62,7 @@ public final class PatchSettings {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return items;
         try {
             String lyricsTitle = lyrics() ? LrclibController.settingsTitle(activity) : null;
-            if (!hasAppearance() && lyricsTitle == null && !BinauralSettings.available()
+            if (!hasAppearance(activity) && lyricsTitle == null && !BinauralSettings.available()
                     && !hasLibrary() && !discord()) return items;
 
             Object action = MusicReflection.action(() -> {
@@ -78,8 +84,16 @@ public final class PatchSettings {
         }
     }
 
-    private static boolean hasAppearance() {
-        return customFont() || navigation() || hasGlass() || immersive();
+    private static boolean hasAppearance(Context context) {
+        return customFont() || navigation() || hasGlass() || hasBottomBarMinimizer(context) || immersive();
+    }
+
+    private static boolean hasBottomBarMinimizer(Context context) {
+        return minimizeBottomBar() && context.getResources().getConfiguration().screenWidthDp < 600;
+    }
+
+    public static SharedPreferences appearancePreferences(Context context) {
+        return context.getSharedPreferences("voidhack_appearance", Context.MODE_PRIVATE);
     }
 
     private static boolean hasGlass() {
@@ -103,7 +117,7 @@ public final class PatchSettings {
 
         Page(Activity activity, String lyricsTitle) {
             super(activity, TITLE, backLabel(activity));
-            if (hasAppearance()) showAppearance(section("appearance"));
+            if (hasAppearance(activity)) showAppearance(section("appearance"));
             if (lyricsTitle != null) {
                 entry(section("lyrics"), lyricsTitle, () -> LrclibController.openSettings(activity));
             }
@@ -155,15 +169,28 @@ public final class PatchSettings {
 
         private void showAppearance(LinearLayout group) {
             group.removeAllViews();
+            Runnable refresh = () -> {
+                if (dialog.isShowing()) showAppearance(group);
+            };
             if (customFont()) entry(group, FontController.settingsTitle(activity),
                     () -> FontController.openSettings(activity));
-            if (navigation()) entry(group, MenuSettings.title(activity), () -> MenuSettings.open(activity));
+            if (navigation()) entry(group, MenuSettings.title(activity), () -> MenuSettings.open(activity, refresh));
             if (hasGlass()) entry(group, label(activity, "glass"), () -> new GlassSettings(activity));
+            if (hasBottomBarMinimizer(activity)) {
+                SharedPreferences preferences = appearancePreferences(activity);
+                boolean enabled = preferences.getBoolean(MINIMIZE_BOTTOM_BAR, true);
+                separateRows(group);
+                Switch control = addSwitchRow(group, label(activity, "minimize_bottom_bar"),
+                        label(activity, "minimize_bottom_bar_summary"), enabled, checked -> {
+                            preferences.edit().putBoolean(MINIMIZE_BOTTOM_BAR, checked).apply();
+                            refresh.run();
+                        });
+                ((View) control.getParent()).setPadding(0, dp(10), 0, dp(10));
+                if (enabled) MenuSettings.addMinimizedLeftTabRow(this, group, refresh);
+            }
             if (immersive()) {
                 addActionRow(group, ImmersiveSettings.settingsTitle(activity), ImmersiveSettings.summary(activity),
-                        () -> ImmersiveSettings.open(activity, () -> {
-                            if (dialog.isShowing()) showAppearance(group);
-                        }));
+                        () -> ImmersiveSettings.open(activity, refresh));
             }
         }
 

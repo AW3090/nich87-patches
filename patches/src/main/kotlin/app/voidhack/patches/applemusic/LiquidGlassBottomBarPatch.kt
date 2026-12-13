@@ -51,7 +51,7 @@ private const val LAYOUT_PARAMS = "Landroid/view/ViewGroup\$LayoutParams;"
 private const val NAV_TABS_VM = "Lcom/apple/android/music/common/NavTabsViewModel;"
 private const val MUSIC_CONTENT_FRAG = "Lcom/apple/android/music/common/fragment/MusicContentFragment;"
 
-private object MusicContentViewCreated : Fingerprint(
+internal object MusicContentViewCreated : Fingerprint(
     definingClass = "Lcom/apple/android/music/common/fragment/MusicContentFragment;",
     name = "onViewCreated",
     parameters = listOf("Landroid/view/View;", "Landroid/os/Bundle;"),
@@ -128,13 +128,13 @@ private object PopupLayoutVisibleBounds : Fingerprint(
     },
 )
 
-private object PlayerSheetSlide : Fingerprint(
+internal object PlayerSheetSlide : Fingerprint(
     custom = { method, owner ->
-        owner.superclass == "Lcom/google/android/material/bottomsheet/BottomSheetBehavior\$c;" &&
+        (method.name == "b" || method.name == "glassNativeSlide") &&
+            owner.superclass == "Lcom/google/android/material/bottomsheet/BottomSheetBehavior\$c;" &&
             owner.instanceFields.any { it.type == "Lcom/apple/android/music/player/fragment/PlayerMainFragment;" } &&
             method.implementation != null
     },
-    name = "b",
     parameters = listOf("Landroid/view/View;", "F"),
     returnType = "V",
     strings = listOf("View.NO_ID"),

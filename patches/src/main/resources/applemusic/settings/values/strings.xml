@@ -2,6 +2,12 @@
     <string name="voidhack_settings_back">Back</string>
     <string name="voidhack_settings_appearance">Appearance and controls</string>
     <string name="voidhack_settings_glass">Liquid Glass</string>
+    <string name="voidhack_settings_minimize_bottom_bar">Minimize bottom bar on scroll</string>
+    <string name="voidhack_settings_minimize_bottom_bar_summary">Scroll down to fit the tabs and mini-player in one row. Scroll up to expand.</string>
+    <string name="voidhack_settings_minimized_left_tab">Left button when minimized</string>
+    <string name="voidhack_settings_minimized_left_tab_hint">Show the current tab on the left or pin a specific tab. Tap the button to expand the bar and open that tab.</string>
+    <string name="voidhack_settings_current_tab">Current tab</string>
+    <string name="voidhack_settings_expand_bottom_bar">Expand bottom bar</string>
     <string name="voidhack_settings_glass_preview_hint">Try the tabs and mini-player in the preview without changing playback.</string>
     <string name="voidhack_settings_glass_blur">Blur strength</string>
     <string name="voidhack_settings_glass_opacity">Opacity</string>

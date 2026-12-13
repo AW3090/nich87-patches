@@ -1,0 +1,237 @@
+package app.voidhack.extension.applemusic.glass;
+
+import android.content.res.ColorStateList;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+
+import app.voidhack.extension.applemusic.library.PatchSettings;
+
+public final class CompactBottomBar {
+    private final ViewGroup root;
+    private final View navigation;
+    private final View coordinator;
+    private final View navBlur;
+    private final View miniBlur;
+    private final View target;
+    private final ImageButton leftButton;
+    private final ImageButton searchButton;
+    private final Rect miniBounds = new Rect();
+    private final Rect blurBounds = new Rect();
+    private final Rect parentBounds = new Rect();
+    private final int size;
+    private final int gap;
+    private View mini;
+    private View previous;
+    private View next;
+    private View play;
+    private int previousVisibility;
+    private int nextVisibility;
+    private int playMargin;
+    private int rightInset;
+    private int edgeInset;
+    private float previousAlpha;
+    private float nextAlpha;
+    private float navAlpha;
+    private float blurAlpha;
+    private float playerOffset;
+    private float appliedOffset;
+
+    public CompactBottomBar(ViewGroup root, View navigation, View coordinator, Runnable left, Runnable search) {
+        this.root = root;
+        this.navigation = navigation;
+        this.coordinator = coordinator;
+        navBlur = LiquidGlass.find(root, "bottom_nav_blur");
+        miniBlur = LiquidGlass.find(root, "mini_player_blur");
+        target = LiquidGlass.find(root, "blur_target");
+        size = dp(48);
+        gap = dp(14);
+        leftButton = createButton(left);
+        searchButton = createButton(search);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * root.getResources().getDisplayMetrics().density);
+    }
+
+    private ImageButton createButton(Runnable action) {
+        ImageButton button = new ImageButton(root.getContext(), null, 0);
+        button.setVisibility(View.INVISIBLE);
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setOnClickListener(view -> action.run());
+        root.addView(button, size, size);
+        return button;
+    }
+
+    private boolean configure(ImageButton button, View item, ColorStateList tint) {
+        if (!(LiquidGlass.find(item, "navigation_bar_item_icon_view") instanceof ImageView icon)
+                || icon.getDrawable() == null || icon.getDrawable().getConstantState() == null) return false;
+        Drawable image = icon.getDrawable().getConstantState().newDrawable(root.getResources()).mutate();
+        button.setImageDrawable(image);
+        button.setSelected(item.isSelected());
+        button.setImageState(item.isSelected() ? new int[]{android.R.attr.state_checked} : new int[0], true);
+        ColorStateList iconTint = tint != null ? tint : icon.getImageTintList();
+        if (iconTint != null) button.setImageTintList(iconTint);
+        button.setContentDescription(item.isSelected() ? PatchSettings.label(root.getContext(), "expand_bottom_bar")
+                : item.getContentDescription());
+        button.setStateDescription(item.isSelected() ? item.getContentDescription() : null);
+        if (navigation.getBackground() instanceof GlassDrawable material && target != null) {
+            if (!(button.getBackground() instanceof GlassDrawable)) {
+                button.setBackground(new GlassDrawable(button, LiquidGlass.backdrop(target, button)));
+            }
+            ((GlassDrawable) button.getBackground()).dark = material.dark;
+        } else {
+            int drawable = root.getResources().getIdentifier("bg_apple_material", "drawable", root.getContext().getPackageName());
+            if (drawable != 0) button.setBackgroundResource(drawable);
+            button.setElevation(navigation.getElevation());
+        }
+        int padding = dp(9);
+        button.setPadding(padding, padding, padding, padding);
+        return true;
+    }
+
+    public boolean begin(View content, View left, View search) {
+        if (content == null || left == null || !(content.getParent() instanceof View parent)) return false;
+        ColorStateList tint;
+        try {
+            tint = (ColorStateList) navigation.getClass().getMethod("getItemIconTintList").invoke(navigation);
+        } catch (ReflectiveOperationException ignored) {
+            tint = null;
+        }
+        if (!configure(leftButton, left, tint)) return false;
+        rightInset = search != null && configure(searchButton, search, tint) ? size + gap : 0;
+        int spare = content.getWidth() - size - gap - rightInset - dp(112);
+        if (spare < 0) return false;
+        edgeInset = Math.min(dp(7), spare / 2);
+        mini = content;
+        parent.getDrawingRect(parentBounds);
+        root.offsetDescendantRectToMyCoords(parent, parentBounds);
+        saveBounds(mini, miniBounds);
+        if (miniBlur != null) saveBounds(miniBlur, blurBounds);
+        previous = LiquidGlass.find(mini, "mini_player_back_btn");
+        next = LiquidGlass.find(mini, "mini_player_next_btn");
+        play = LiquidGlass.find(mini, "mini_player_play_btn");
+        if (previous != null) {
+            previousVisibility = previous.getVisibility();
+            previousAlpha = previous.getAlpha();
+        }
+        if (next != null) {
+            nextVisibility = next.getVisibility();
+            nextAlpha = next.getAlpha();
+        }
+        if (play != null && play.getLayoutParams() instanceof ViewGroup.MarginLayoutParams margins) {
+            playMargin = margins.getMarginStart();
+        }
+        navAlpha = navigation.getAlpha();
+        if (navBlur != null) blurAlpha = navBlur.getAlpha();
+        playerOffset = appliedOffset = coordinator.getTranslationY();
+        return true;
+    }
+
+    public boolean active() { return mini != null; }
+
+    public boolean hitButton(Rect hit, int touchX, int touchY) {
+        return (leftButton.isShown() && leftButton.getGlobalVisibleRect(hit) && hit.contains(touchX, touchY))
+                || (searchButton.isShown() && searchButton.getGlobalVisibleRect(hit) && hit.contains(touchX, touchY));
+    }
+
+    private static void saveBounds(View view, Rect bounds) {
+        bounds.set(view.getLeft(), view.getTop(), view.getRight(), view.getBottom());
+    }
+
+    private static void place(View view, int left, int top, int width, int height) {
+        if (!view.isLayoutRequested() && view.getLeft() == left && view.getTop() == top
+                && view.getWidth() == width && view.getHeight() == height) return;
+        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        view.layout(left, top, left + width, top + height);
+    }
+
+    private void compactControls(float progress) {
+        float alpha = Math.max(0f, 1f - progress / 0.3f);
+        boolean compact = alpha == 0f;
+        if (previous != null) {
+            previous.setAlpha(previousAlpha * alpha);
+            previous.setVisibility(compact ? View.GONE : previousVisibility);
+        }
+        if (next != null) {
+            next.setAlpha(nextAlpha * alpha);
+            next.setVisibility(compact ? View.GONE : nextVisibility);
+        }
+        if (previous != null && play != null && play.getLayoutParams() instanceof ViewGroup.MarginLayoutParams margins
+                && margins.isMarginRelative() && margins.getMarginStart() != (compact ? 0 : playMargin)) {
+            margins.setMarginStart(compact ? 0 : playMargin);
+            play.setLayoutParams(margins);
+        }
+    }
+
+    private static void showButton(ImageButton button, int left, int top, float alpha) {
+        button.setX(left);
+        button.setY(top);
+        float scale = 0.7f + 0.3f * alpha;
+        button.setScaleX(scale);
+        button.setScaleY(scale);
+        button.setAlpha(alpha);
+        button.setVisibility(alpha > 0f ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    public void layout(float progress) {
+        if (mini == null) return;
+        float travel = progress * progress * (3f - 2f * progress) - 0.07f * (float) Math.sin(2d * Math.PI * progress);
+        int rowTop = navigation.getTop() + (navigation.getHeight() - size) / 2;
+        int shift = Math.round(travel * (rowTop - parentBounds.top - miniBounds.top));
+        // Make room for each circle before it fades in alongside the player.
+        float squeeze = progress * (2f - progress);
+        int left = miniBounds.left + Math.round((edgeInset + size + gap) * squeeze);
+        int width = miniBounds.right - Math.round((edgeInset + rightInset) * squeeze) - left;
+        compactControls(progress);
+        // Move the sheet's touch boundary too. The list must receive touches in the
+        // space that the full-width mini-player used to occupy.
+        appliedOffset = playerOffset + shift;
+        coordinator.setTranslationY(appliedOffset);
+        place(mini, left, miniBounds.top, width, miniBounds.height());
+        if (miniBlur != null && miniBlur.getVisibility() == View.VISIBLE) {
+            place(miniBlur, parentBounds.left + left, parentBounds.top + miniBounds.top + shift, width, miniBounds.height());
+        }
+        float navFade = Math.max(0f, 1f - progress / 0.55f);
+        navigation.setAlpha(navAlpha * navFade);
+        navigation.setVisibility(navFade == 0f ? View.INVISIBLE : View.VISIBLE);
+        if (navBlur != null) navBlur.setAlpha(blurAlpha * navFade);
+        float buttonFade = Math.max(0f, (progress - 0.45f) / 0.55f);
+        showButton(leftButton, parentBounds.left + miniBounds.left + edgeInset, rowTop, buttonFade);
+        if (rightInset > 0) {
+            showButton(searchButton, parentBounds.left + miniBounds.right - edgeInset - size, rowTop, buttonFade);
+        }
+    }
+
+    public void restore() {
+        if (mini == null) return;
+        // Apple Music independently moves the coordinator offscreen when the queue disappears.
+        if (coordinator.getTranslationY() == appliedOffset) coordinator.setTranslationY(playerOffset);
+        compactControls(0f);
+        place(mini, miniBounds.left, miniBounds.top, miniBounds.width(), miniBounds.height());
+        if (miniBlur != null) place(miniBlur, blurBounds.left, blurBounds.top, blurBounds.width(), blurBounds.height());
+        navigation.setAlpha(navAlpha);
+        if (navigation.getVisibility() == View.INVISIBLE) navigation.setVisibility(View.VISIBLE);
+        if (navBlur != null) navBlur.setAlpha(blurAlpha);
+        leftButton.setVisibility(View.INVISIBLE);
+        searchButton.setVisibility(View.INVISIBLE);
+        mini = previous = next = play = null;
+    }
+
+    public void release() {
+        release(leftButton);
+        release(searchButton);
+    }
+
+    private static void release(ImageButton button) {
+        if (button.getBackground() instanceof GlassDrawable material && material.backdrop != null) {
+            material.backdrop.release();
+        }
+        button.setBackground(null);
+        button.setImageDrawable(null);
+    }
+}
