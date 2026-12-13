@@ -11,6 +11,7 @@ final class CompactBarLayout {
     int miniWidth;
     int shift;
     int buttonY;
+    float navigationFade;
     float buttonAlpha;
     float buttonScale;
     private float lastProgress = Float.NaN;
@@ -33,6 +34,7 @@ final class CompactBarLayout {
         float squeeze = progress * (2f - progress);
         left = Math.round((edge + size + gap) * squeeze);
         miniWidth = width - left - Math.round((edge + (search ? size + gap : 0)) * squeeze);
+        navigationFade = Math.max(0f, 1f - progress / 0.55f);
         buttonAlpha = Math.max(0f, (progress - 0.45f) / 0.55f);
         buttonScale = 0.7f + 0.3f * buttonAlpha;
         return true;
@@ -42,6 +44,10 @@ final class CompactBarLayout {
     float rightCenter() { return search ? width - edge - size * 0.5f - left - miniWidth * 0.5f : 0f; }
 
     boolean animating() { return lastProgress < 1f; }
+
+    boolean needsNavigationRedraw(boolean liveGlass) {
+        return liveGlass && navigationFade > 0f && navigationFade < 1f;
+    }
 
     long geometry() {
         return (left & 0xffffL) | ((width - left - miniWidth & 0xffffL) << 16)

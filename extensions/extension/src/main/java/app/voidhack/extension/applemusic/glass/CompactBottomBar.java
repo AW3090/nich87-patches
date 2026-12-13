@@ -36,6 +36,7 @@ public final class CompactBottomBar {
     private float nextAlpha;
     private float navAlpha;
     private float blurAlpha;
+    private boolean liveNavigation;
     private boolean fadeBlur;
     private float playerOffset;
     private float appliedOffset;
@@ -130,8 +131,8 @@ public final class CompactBottomBar {
             playMargin = margins.getMarginStart();
         }
         navAlpha = navigation.getAlpha();
-        fadeBlur = navBlur != null && navBlur.getVisibility() == View.VISIBLE
-                && !(navigation.getBackground() instanceof GlassDrawable nav && nav.backdrop != null);
+        liveNavigation = navigation.getBackground() instanceof GlassDrawable nav && nav.backdrop != null;
+        fadeBlur = !liveNavigation && navBlur != null && navBlur.getVisibility() == View.VISIBLE;
         if (fadeBlur) blurAlpha = navBlur.getAlpha();
         playerOffset = appliedOffset = coordinator.getTranslationY();
         return true;
@@ -201,9 +202,10 @@ public final class CompactBottomBar {
             place(miniBlur, parentBounds.left + left, parentBounds.top + miniBounds.top + frame.shift,
                     frame.miniWidth, miniBounds.height());
         }
-        float navFade = Math.max(0f, 1f - progress / 0.55f);
+        float navFade = frame.navigationFade;
         navigation.setAlpha(navAlpha * navFade);
         navigation.setVisibility(navFade == 0f ? View.INVISIBLE : View.VISIBLE);
+        if (frame.needsNavigationRedraw(liveNavigation)) navigation.invalidate();
         if (fadeBlur) {
             navBlur.setAlpha(blurAlpha * navFade);
             navBlur.setVisibility(navFade == 0f ? View.INVISIBLE : View.VISIBLE);

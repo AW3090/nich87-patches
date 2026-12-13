@@ -115,6 +115,11 @@ The compact row keeps the native artwork, title, artist and play/pause control.
 Expanding restores the track buttons, including the optional previous button.
 The patch works with or without `Liquid Glass bottom bar`.
 
+During a fade, HWUI composites the partially transparent navigation bar into
+a separate layer. Damage from the smaller mip atlas does not cover the full
+glass output in that layer. Invalidate the live navigation view on each fade
+step, not just when it becomes visible. The capture and mip chain stay cached.
+
 While the phone player is collapsed, the minimizer hides only its fully
 transparent artwork layer. The native resume path checks ownership so a
 window-focus change cannot restart that layer's rotations. The latest deferred

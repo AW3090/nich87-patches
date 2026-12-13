@@ -7,6 +7,15 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class CompactBarLayoutTest {
+    @Test public void liveNavigationRefreshesThroughoutTheFadeButNotAtRest() {
+        CompactBarLayout row = new CompactBarLayout(1100, 120, 35, 18, true);
+        for (float progress : new float[]{0f, 0.3f, 0.55f, 1f, 0.75f, 0.3f, 0.15f, 0.04f, 0f}) {
+            row.update(progress, 158);
+            assertEquals(progress > 0f && progress < 0.55f, row.needsNavigationRedraw(true));
+            assertFalse(row.needsNavigationRedraw(false));
+        }
+    }
+
     @Test public void repeatedLayoutOnlyRefreshesGlassIfTheGeometryChanges() {
         CompactBarLayout row = new CompactBarLayout(974, 126, 37, 18, true);
         assertTrue(row.update(1f, 165));
