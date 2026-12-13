@@ -36,7 +36,7 @@ final class GlassPyramid {
                    float maxRadius, boolean crossWindow, CompactBarLayout row) {
         boolean resize = layout.update(captureWidth, captureHeight, maxRadius) || !atlas.hasDisplayList();
         float targetBottom = row != null && !row.animating() ? y + source.getHeight() : layout.height;
-        boolean recrop = layout.crop(x, row == null ? 0 : source.getWidth(), targetBottom);
+        boolean recrop = layout.crop(x, y, row == null ? 0 : source.getWidth(), targetBottom);
         if (row != null && row.animating()) {
             if (rowData == null) {
                 rowData = new RenderNode("Glass row geometry");
@@ -53,9 +53,10 @@ final class GlassPyramid {
         sourceX = x;
         sourceY = y;
         background = color;
-        capture.setPosition(0, 0, layout.inputWidth(), layout.inputHeight);
+        capture.setPosition(-layout.tileLeft, -layout.tileTop,
+                layout.inputWidth() - layout.tileLeft, layout.inputHeight - layout.tileTop);
         if (resize || recrop) {
-            downsample.setFloatUniform("tileSize", layout.tiles[2], layout.tiles[3]);
+            downsample.setFloatUniform("tile", layout.tileLeft, layout.tileTop, layout.tiles[2], layout.tiles[3]);
             downsample.setFloatUniform("crop", (float) layout.trim, (float) layout.inputHeight);
             capture.setRenderEffect(RenderEffect.createRuntimeShaderEffect(downsample, "scene"));
         }

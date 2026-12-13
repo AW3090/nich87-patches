@@ -341,7 +341,13 @@ use AGSL ports of the QuartzCore Liquid Glass shaders on Android 13+.
 builds up to 6 mip levels using the clamped 13-tap QuartzCore filter.
 Each surface records the source once. A chain of image filters appends smaller
 tiles beside the base tile, preserving earlier levels without adding more
-display-list paths to the source. In compact mode only solid off-target gutters
+display-list paths to the source. HWUI propagates the source's dirty rectangle
+through node transforms, not through the coordinates sampled by AGSL. The
+downsample pass therefore offsets its output tile inside the capture and moves
+the capture back by the same amount. This keeps the atlas coordinates fixed
+while refreshing the first affected half-resolution column and the top row of
+the adjacent mip stack when a child scrolls inside a stationary source.
+In compact mode only solid off-target gutters
 are cropped; the sampling grid and edge padding stay fixed. During a row
 animation eight alpha texels below the tiles carry four little-endian 16-bit
 values: left and right insets, vertical offset biased by 32768, and normalized

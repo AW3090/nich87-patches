@@ -10,6 +10,8 @@ final class GlassPyramidLayout {
     int count;
     int trim;
     int inputHeight;
+    int tileLeft;
+    int tileTop;
 
     private static int align(int size) {
         return (size + ALIGN - 1) / ALIGN * ALIGN;
@@ -36,14 +38,21 @@ final class GlassPyramidLayout {
         return true;
     }
 
-    boolean crop(float targetX, int targetWidth, float targetBottom) {
+    boolean crop(float targetX, float targetY, int targetWidth, float targetBottom) {
         int previousTrim = trim;
         int previousHeight = inputHeight;
+        int previousLeft = tileLeft;
+        int previousTop = tileTop;
         float gutter = Math.min(targetX, width - targetX - targetWidth);
         trim = targetWidth <= 0 ? 0 : Math.min(width / 4, Math.max(0, (int) gutter - 2) / 16 * 16);
         int below = Math.max(0, (int) (height - targetBottom) - 2);
         inputHeight = height - Math.min(height / 2, below / 16 * 16);
-        return trim != previousTrim || inputHeight != previousHeight;
+        int firstColumn = (int) Math.floor(targetX / BASE_SCALE);
+        tileLeft = Math.min(inputWidth() - width / BASE_SCALE,
+                Math.max(0, (int) Math.ceil(targetX) - trim - firstColumn));
+        tileTop = Math.min(inputHeight - height / BASE_SCALE, Math.max(0, (int) Math.ceil(targetY)));
+        return trim != previousTrim || inputHeight != previousHeight
+                || tileLeft != previousLeft || tileTop != previousTop;
     }
 
     int inputWidth() { return width - 2 * trim; }

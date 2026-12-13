@@ -9,12 +9,13 @@ final class GlassShaders {
 
     static final String DOWNSAMPLE = """
             uniform shader scene;
-            uniform float2 tileSize;
+            uniform float4 tile;
             uniform float2 crop;
             half4 main(float2 px) {
-                if (px.x >= tileSize.x || px.y >= tileSize.y) return half4(0.0);
-                float2 p = floor(px) * 2.0 + 1.0;
-                p.x = clamp(p.x - crop.x, 1.0, 2.0 * (tileSize.x - crop.x) - 1.0);
+                float2 local = px - tile.xy;
+                if (local.x < 0.0 || local.y < 0.0 || local.x >= tile.z || local.y >= tile.w) return half4(0.0);
+                float2 p = floor(local) * 2.0 + 1.0;
+                p.x = clamp(p.x - crop.x, 1.0, 2.0 * (tile.z - crop.x) - 1.0);
                 p.y = min(p.y, crop.y - 1.0);
                 return (scene.eval(p + float2(-0.5, -0.5)) + scene.eval(p + float2(0.5, -0.5))
                       + scene.eval(p + float2(-0.5, 0.5)) + scene.eval(p + float2(0.5, 0.5))) * 0.25;
