@@ -1,3 +1,9 @@
+## [1.13.0-dev.12](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.11...v1.13.0-dev.12) (2026-12-13)
+
+### 🐛 Bug Fixes
+
+* Reduce rendering overhead when scrolling with the minimized Apple Music bottom bar ([24edae1](https://github.com/Nich87/nich87-patches/commit/24edae14b4529d403c5162bfa7d63c89282bd3ac)), closes [#53](https://github.com/Nich87/nich87-patches/issues/53)
+
 ## [1.13.0-dev.11](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.10...v1.13.0-dev.11) (2026-12-13)
 
 ### ✨ New Features
