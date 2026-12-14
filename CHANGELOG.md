@@ -1,3 +1,9 @@
+## [1.13.0-dev.16](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.15...v1.13.0-dev.16) (2026-12-14)
+
+### 🐛 Bug Fixes
+
+* Restore Liquid Glass on Apple Music artist pages on phones and tablets ([0440dfe](https://github.com/Nich87/nich87-patches/commit/0440dfea06a3fb7f28954c8d7c8dec4733768f8b)), closes [#49](https://github.com/Nich87/nich87-patches/issues/49)
+
 ## [1.13.0-dev.15](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.14...v1.13.0-dev.15) (2026-12-13)
 
 ### 🐛 Bug Fixes
