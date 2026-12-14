@@ -245,6 +245,7 @@ val liquidGlassBottomBarPatch = bytecodePatch(
         val materialRefs = patchTabletTopNav()
         patchOptionBlurMaterial(materialRefs)
         patchHazeControls()
+        patchArtistActions()
         patchPopupMultiWindowPosition(materialRefs)
         patchTabletSwipeDecorations()
         patchPlayerSlide()
@@ -1220,7 +1221,7 @@ private fun Iterable<Instruction>.firstField(
     .map { (it as ReferenceInstruction).reference as FieldReference }
     .first { it.type == type }
 
-private fun MutableClass.addPlayerMethod(
+internal fun MutableClass.addPlayerMethod(
     name: String, parameters: List<String>, returns: String, registers: Int, code: String,
 ) {
     val method = MutableMethod(
