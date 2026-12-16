@@ -1,3 +1,9 @@
+## [1.13.0-dev.20](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.19...v1.13.0-dev.20) (2026-12-16)
+
+### ✨ New Features
+
+* Add playback history to the Apple Music library ([bc5e437](https://github.com/Nich87/nich87-patches/commit/bc5e43786b5255f5ed83e6ce2972ce7ddfaf9026))
+
 ## [1.13.0-dev.19](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.18...v1.13.0-dev.19) (2026-12-16)
 
 ### 🐛 Bug Fixes
