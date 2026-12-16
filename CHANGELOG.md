@@ -1,3 +1,9 @@
+## [1.13.0-dev.18](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.17...v1.13.0-dev.18) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* Keep the Apple Music bottom bar minimized when opening albums and playlists ([df8f99e](https://github.com/Nich87/nich87-patches/commit/df8f99eb6d8c88abc62686b47bd787b8dcf36b30)), closes [#53](https://github.com/Nich87/nich87-patches/issues/53)
+
 ## [1.13.0-dev.17](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.16...v1.13.0-dev.17) (2026-12-16)
 
 ### ✨ New Features
