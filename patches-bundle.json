@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-16T21:57:20",
-  "description": "## [1.13.0-dev.21](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.20...v1.13.0-dev.21) (2026-12-16)\n\n### ✨ New Features\n\n* Animate Apple Music transitions from the minimized player ([19ace80](https://github.com/Nich87/nich87-patches/commit/19ace807d547228cf2af344130422ed878651a95)), closes [#53](https://github.com/Nich87/nich87-patches/issues/53)",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.13.0-dev.21/patches-1.13.0-dev.21.mpp",
+  "created_at": "2026-12-16T23:25:57",
+  "description": "## [1.13.0-dev.22](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.21...v1.13.0-dev.22) (2026-12-16)\n\n### ✨ New Features\n\n* Support Apple Music 7.1.0 (1635) ([96c3dea](https://github.com/Nich87/nich87-patches/commit/96c3dea4eb825215df6f71cf52fa442b2923d598))",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.13.0-dev.22/patches-1.13.0-dev.22.mpp",
   "signature_download_url": "",
-  "version": "1.13.0-dev.21"
+  "version": "1.13.0-dev.22"
 }

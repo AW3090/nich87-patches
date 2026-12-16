@@ -1,3 +1,9 @@
+## [1.13.0-dev.22](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.21...v1.13.0-dev.22) (2026-12-16)
+
+### ✨ New Features
+
+* Support Apple Music 7.1.0 (1635) ([96c3dea](https://github.com/Nich87/nich87-patches/commit/96c3dea4eb825215df6f71cf52fa442b2923d598))
+
 ## [1.13.0-dev.21](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.20...v1.13.0-dev.21) (2026-12-16)
 
 ### ✨ New Features
