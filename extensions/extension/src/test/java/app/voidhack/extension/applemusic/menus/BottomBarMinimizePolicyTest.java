@@ -24,6 +24,32 @@ public class BottomBarMinimizePolicyTest {
         bar.setMiniPlayerVisible(true);
     }
 
+    @Test public void aReversalSettlesOnlyTheRemainingDistance() {
+        int full = BottomBarMinimizePolicy.settleDuration(-2000, 0f);
+        assertEquals(full, BottomBarMinimizePolicy.settleDuration(2000, 1f));
+        int quarter = BottomBarMinimizePolicy.settleDuration(-500, 0.75f);
+        assertEquals(quarter, BottomBarMinimizePolicy.settleDuration(500, 0.25f));
+        assertTrue(quarter > 0 && quarter <= 200 && quarter < full);
+        assertTrue(BottomBarMinimizePolicy.settleDuration(80, 0.04f) < 100);
+        assertEquals(0, BottomBarMinimizePolicy.settleDuration(0, 0.5f));
+    }
+
+    @Test public void compactPresentationMatchesTheMeasuredArtworkTravelWithoutOvershooting() {
+        int duration = BottomBarMinimizePolicy.settleDuration(-2000, 0f);
+        assertEquals(0.50f, BottomBarMinimizePolicy.settleProgress(100f / duration), 0.05f);
+        assertEquals(0.65f, BottomBarMinimizePolicy.settleProgress(120f / duration), 0.03f);
+        assertEquals(0.90f, BottomBarMinimizePolicy.settleProgress(200f / duration), 0.03f);
+        assertEquals(0.90f, BottomBarMinimizePolicy.settleProgress(220f / duration), 0.03f);
+        float previous = BottomBarMinimizePolicy.settleProgress(0f);
+        assertEquals(0f, previous, 0f);
+        for (int ms = 1; ms <= duration; ms++) {
+            float progress = BottomBarMinimizePolicy.settleProgress((float) ms / duration);
+            assertTrue(progress > previous && progress <= 1f);
+            previous = progress;
+        }
+        assertEquals(1f, previous, 0f);
+    }
+
     @Test public void onlyNetDownwardTravelAwayFromTheTopCounts() {
         bar.onScroll(100f, true);
         bar.onScroll(27.5f, false);
@@ -82,7 +108,7 @@ public class BottomBarMinimizePolicyTest {
     }
 
     @Test public void openingTheSheetResetsTravelAndIgnoresListMotion() {
-        bar.onScroll(60f, false);
+        bar.onScroll(40f, false);
         bar.setSheetCollapsed(false);
         assertEquals(EXPANDED, bar.state());
         bar.onScroll(90f, false);
@@ -91,6 +117,21 @@ public class BottomBarMinimizePolicyTest {
         assertEquals(EXPANDED, bar.state());
         bar.onScroll(1f, false);
         assertEquals(MINIMIZED, bar.state());
+    }
+
+    @Test public void dismissingThePlayerReturnsToTheSameMinimizedRow() {
+        bar.onScroll(60f, false);
+        bar.onScroll(-25f, false);
+        bar.setSheetCollapsed(false);
+        bar.setMiniPlayerVisible(false);
+        bar.onScroll(-90f, true);
+        assertFalse(bar.canMinimize());
+        bar.setSheetCollapsed(true);
+        bar.setMiniPlayerVisible(true);
+        bar.onScroll(-10f, false);
+        assertEquals(MINIMIZED, bar.state());
+        bar.onScroll(-22f, false);
+        assertEquals(EXPANDED, bar.state());
     }
 
     @Test public void restoringTabsDoesNotRestartTheCollapsedPlayerBackground() {

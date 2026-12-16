@@ -21,6 +21,26 @@ final class BottomBarMinimizePolicy<T> {
         this.postLyrics = postLyrics;
     }
 
+    private static final int FULL_SETTLE_MS = 380;
+
+    static int settleDuration(int dy, float progress) {
+        if (dy == 0) return 0;
+        float remaining = dy < 0 ? 1f - progress : progress;
+        return Math.round(FULL_SETTLE_MS * (float) Math.sqrt(remaining));
+    }
+
+    // Critically damped sheet travel, fitted to the artwork's 100/220 ms half/90% marks.
+    private static final float RATE = 18f * FULL_SETTLE_MS / 1000f;
+    private static final float END = response(RATE);
+
+    static float settleProgress(float fraction) {
+        return response(RATE * fraction) / END;
+    }
+
+    private static float response(float t) {
+        return (float) (1d - (1d + t) * Math.exp(-t));
+    }
+
     State state() { return state; }
     T leftTab() { return left; }
     T rightTab() { return right; }
@@ -42,6 +62,7 @@ final class BottomBarMinimizePolicy<T> {
     }
 
     boolean canMinimize() { return active != null && collapsedPlayerVisible(); }
+    boolean sheetCollapsed() { return sheetCollapsed; }
 
     boolean shouldPauseBackground(float alpha, boolean hidden) {
         return enabled && sheetCollapsed && (miniPlayerVisible || hidden) && alpha == 0f;
@@ -59,7 +80,8 @@ final class BottomBarMinimizePolicy<T> {
     void discardLyrics() { pendingLyrics = null; }
 
     private void leaveMiniPlayer() {
-        expand();
+        // The sheet can hide the mini-player without changing its destination on dismissal.
+        distance = 0f;
         if (pendingLyrics == null || resumePosted) return;
         resumePosted = true;
         postLyrics.accept(() -> {
@@ -73,12 +95,15 @@ final class BottomBarMinimizePolicy<T> {
 
     void setEnabled(boolean enabled) {
         this.enabled = enabled;
-        if (!enabled) leaveMiniPlayer();
+        if (!enabled) {
+            expand();
+            leaveMiniPlayer();
+        }
     }
 
     void setMiniPlayerVisible(boolean visible) {
         miniPlayerVisible = visible;
-        if (!visible) expand();
+        if (!visible && sheetCollapsed) expand();
     }
 
     boolean setSheetCollapsed(boolean collapsed) {

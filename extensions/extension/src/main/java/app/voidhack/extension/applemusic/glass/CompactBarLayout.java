@@ -43,6 +43,14 @@ final class CompactBarLayout {
     float leftCenter() { return edge + size * 0.5f - left - miniWidth * 0.5f; }
     float rightCenter() { return search ? width - edge - size * 0.5f - left - miniWidth * 0.5f : 0f; }
 
+    float sheetShift(float slide) { return shift * (1f - slide); }
+
+    float sideAlpha(float slide) {
+        // The shortcuts stay in place until the growing sheet crosses the gap.
+        float overlap = (left * slide - gap) / (size * 0.5f);
+        return buttonAlpha * (1f - GlassPlayerMorph.smoothStep(overlap));
+    }
+
     boolean animating() { return lastProgress < 1f; }
 
     boolean needsNavigationRedraw(boolean liveGlass) {

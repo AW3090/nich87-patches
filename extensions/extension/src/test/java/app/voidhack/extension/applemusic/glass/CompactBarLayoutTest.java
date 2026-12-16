@@ -7,6 +7,35 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class CompactBarLayoutTest {
+    @Test public void playerOpensFromTheCompactPillAndReversesWithoutShowingTheTabBar() {
+        CompactBarLayout row = new CompactBarLayout(974, 126, 37, 18, true);
+        row.update(1f, 166);
+        GlassPlayerMorph sheet = new GlassPlayerMorph();
+        for (float slide : new float[]{0.01f, 0.5f, 0.99f, 0.5f, 0.01f}) {
+            assertTrue(sheet.update(slide, true, 53 + row.left, 0, 53 + row.left + row.miniWidth,
+                    126, 1080, 2400));
+            assertEquals(234f * (1f - slide), sheet.left, 0.51f);
+            assertEquals(1080 - sheet.left, sheet.right);
+            assertEquals(2319 + 81 * slide, 2027 * (1 - slide) + row.sheetShift(slide) + sheet.bottom, 0.51f);
+            assertEquals(0f, row.navigationFade, 0f);
+            if (slide >= 0.6f) assertEquals(0f, row.sideAlpha(slide), 0f);
+        }
+        assertEquals(0f, row.sheetShift(1f), 0f);
+        assertEquals(166f, row.sheetShift(0f), 0f);
+        assertEquals(1f, row.sideAlpha(0f), 0f);
+    }
+
+    @Test public void shortcutsAndGrabberFollowTheSameTimelineInBothDirections() {
+        CompactBarLayout row = new CompactBarLayout(974, 126, 37, 18, true);
+        row.update(1f, 166);
+        assertEquals(1f, row.sideAlpha(0.15f), 0f);
+        assertEquals(0f, row.sideAlpha(0.6f), 0f);
+        assertEquals(0f, GlassPlayerMorph.grabberAlpha(0.5f), 0f);
+        assertEquals(0.5f, GlassPlayerMorph.grabberAlpha(0.75f), 0f);
+        assertEquals(1f, GlassPlayerMorph.grabberAlpha(1f), 0f);
+        assertEquals(0f, GlassPlayerMorph.grabberAlpha(0.2f), 0f);
+    }
+
     @Test public void liveNavigationRefreshesThroughoutTheFadeButNotAtRest() {
         CompactBarLayout row = new CompactBarLayout(1100, 120, 35, 18, true);
         for (float progress : new float[]{0f, 0.3f, 0.55f, 1f, 0.75f, 0.3f, 0.15f, 0.04f, 0f}) {

@@ -86,16 +86,30 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
                 && controller.policy.canMinimize()) controller.scrollListener.afterTouch(event);
     }
 
+    static int settleDuration(View view, int dy) {
+        if (tagKey == View.NO_ID || view == null || !(view.getTag(tagKey) instanceof BottomBarMinimizer bar)
+                || view != bar.sheet || !bar.row.active() || !ValueAnimator.areAnimatorsEnabled()) return 0;
+        return BottomBarMinimizePolicy.settleDuration(dy, bar.row.slideProgress());
+    }
+
     public static void onSheetSlide(View sheet, float offset) {
-        if (offset > 0f && tagKey != View.NO_ID && sheet.getTag(tagKey) instanceof BottomBarMinimizer controller) {
-            controller.suspend();
-        }
+        if (tagKey == View.NO_ID || !(sheet.getTag(tagKey) instanceof BottomBarMinimizer controller)) return;
+        if (offset > 0f) controller.suspend();
+        controller.row.slide(offset);
     }
 
     public static void onSheetState(View sheet, int state) {
         if (tagKey == View.NO_ID || !(sheet.getTag(tagKey) instanceof BottomBarMinimizer controller)) return;
-        if (state == GlassPlayerSheet.COLLAPSED) controller.policy.setSheetCollapsed(true);
-        else controller.suspend();
+        if (state == GlassPlayerSheet.COLLAPSED) {
+            if (controller.policy.setSheetCollapsed(true)) {
+                controller.row.slide(0f);
+                if (controller.row.active()) controller.animate();
+            }
+        } else {
+            controller.suspend();
+            if (state == GlassPlayerSheet.EXPANDED) controller.row.slide(1f);
+            else if (state == GlassPlayerSheet.HIDDEN) controller.reset();
+        }
     }
 
     // Only defer the lyrics fragment's scheduled UI tick. Replaying it reads
@@ -128,7 +142,9 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
     private void suspend() {
         if (!policy.setSheetCollapsed(false)) return;
         restoreBackground();
-        reset();
+        scrollListener.reset();
+        minimizedFrom = null;
+        if (animator != null) animator.cancel();
     }
 
     public static boolean keepBackgroundPaused(View view) {
@@ -256,12 +272,13 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
                 && (row.active() || navigation.isShown());
         policy.setMiniPlayerVisible(visible);
         updateBackground();
-        if (!policy.canMinimize()) {
+        if (policy.sheetCollapsed() && !policy.canMinimize()) {
             if (row.active()) reset();
         } else if (row.active()) {
             row.updateColors();
             if (layoutPending) row.layout(progress);
         }
+        row.updateTransition(content);
         layoutPending = false;
         return true;
     }

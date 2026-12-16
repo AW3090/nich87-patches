@@ -2,6 +2,7 @@ package app.voidhack.patches.applemusic
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
@@ -10,7 +11,11 @@ import app.morphe.patcher.methodCall
 import app.morphe.patcher.patch.BytecodePatchContext
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.smali.ExternalLabel
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val CONTROLLER = "Lapp/voidhack/extension/applemusic/menus/BottomBarMinimizer;"
@@ -43,6 +48,7 @@ val minimizeBottomBarOnScrollPatch = bytecodePatch(
     execute {
         enableSettingsEntry("minimizeBottomBar")
         bindScrollListener()
+        bindPlayerScroller()
         val dispatch = MainActivityCreated.classDef.methods.single { it.name == "voidhackDispatchPlayerTouch" }
         dispatch.addInstruction(
             dispatch.instructions.lastIndex,
@@ -117,4 +123,47 @@ private fun BytecodePatchContext.bindScrollListener() {
         check(index >= 0) { "Missing RecyclerView $operation listener bridge" }
         bridge.replaceInstruction(index, "invoke-virtual {p1, p0}, $native")
     }
+}
+
+private fun BytecodePatchContext.bindPlayerScroller() {
+    val scroller = "Landroid/widget/OverScroller;"
+    val compact = "Lapp/voidhack/extension/applemusic/menus/CompactPlayerScroller;"
+    val settle = classDefBy("Lcom/google/android/material/bottomsheet/BottomSheetBehavior;").methods.single {
+        it.name == "P" && it.parameterTypes == listOf(VIEW, "I", "Z") && it.returnType == "V"
+    }
+    val smoothSlide = settle.implementation!!.instructions.mapNotNull {
+        (it as? ReferenceInstruction)?.reference as? MethodReference
+    }.single { it.parameterTypes == listOf(VIEW, "I", "I") && it.returnType == "Z" }
+    val helper = mutableClassDefBy(smoothSlide.definingClass)
+    val captured = helper.instanceFields.single { it.type == VIEW }
+    val constructor = helper.methods.single { it.name == "<init>" }
+    val allocation = constructor.instructions.withIndex().single { (_, insn) ->
+        insn.opcode == Opcode.NEW_INSTANCE && (insn as ReferenceInstruction).reference.toString() == scroller
+    }
+    val init = constructor.instructions.withIndex().single { (_, insn) ->
+        val call = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        call?.definingClass == scroller && call.name == "<init>" &&
+            call.parameterTypes == listOf("Landroid/content/Context;", "Landroid/view/animation/Interpolator;")
+    }
+    val args = init.value as FiveRegisterInstruction
+    check((allocation.value as OneRegisterInstruction).registerA == args.registerC)
+    constructor.replaceInstruction(allocation.index, "new-instance v${args.registerC}, $compact")
+    constructor.replaceInstruction(init.index,
+        "invoke-direct {v${args.registerC}, v${args.registerD}, v${args.registerE}}, " +
+            "$compact-><init>(Landroid/content/Context;Landroid/view/animation/Interpolator;)V")
+
+    // Both drag release and programmatic expansion converge here. v0 holds a
+    // consumed duration weight. Only the return flag and helper are used afterwards.
+    val start = helper.methods.single { it.parameterTypes == List(4) { "I" } && it.returnType == "Z" }
+    val scroll = start.instructions.withIndex().single { (_, insn) ->
+        val call = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        call?.definingClass == scroller && call.name == "startScroll" && call.parameterTypes == List(5) { "I" }
+    }
+    check((scroll.value as RegisterRangeInstruction).startRegister == 1 &&
+        start.implementation!!.registerCount == 15 && start.instructions[scroll.index - 1].opcode == Opcode.FLOAT_TO_INT)
+    start.addInstructions(scroll.index, """
+        iget-object v0, p0, $captured
+        invoke-static {v1, v0, v5, v6}, $compact->prepare(${scroller}${VIEW}II)I
+        move-result v6
+    """)
 }

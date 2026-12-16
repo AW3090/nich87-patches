@@ -112,8 +112,19 @@ button follows the current tab again. Search appears on the right unless it
 is selected, hidden or already on the left.
 
 The compact row keeps the native artwork, title, artist and play/pause control.
-Expanding restores the track buttons, including the optional previous button.
-The patch works with or without `Liquid Glass bottom bar`.
+Tap or swipe up on the mini-player to open Now Playing directly from the
+compact row. Dismissing it or reversing the drag returns to the same row.
+Long-press still opens Apple Music's song menu. Expanding the navigation bar
+restores the track buttons, including the optional previous button.
+The transition works with or without `Liquid Glass bottom bar`. A fast
+dismissal lets the mini-player dip briefly before settling. A slow drag,
+a cancelled expansion or disabled system animations skip the rebound.
+The compact player opens at a similar pace to the regular mini-player.
+The native sheet handles the drag, chooses its destination and dispatches
+slide callbacks. Check both bar sizes with a tap, a short reversed drag,
+a fast dismissal and a slow dismissal. On a fast return, the artwork should
+reach its lowest point just before the title, with no pause at the resting
+position.
 
 During a fade, HWUI composites the partially transparent navigation bar into
 a separate layer. Damage from the smaller mip atlas does not cover the full

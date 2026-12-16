@@ -16,6 +16,7 @@ public final class CompactBottomBar {
     private final ViewGroup root;
     private final View navigation;
     private final View coordinator;
+    private final View sheet;
     private final View navBlur;
     private View miniBlur;
     private final ImageButton leftButton;
@@ -36,6 +37,8 @@ public final class CompactBottomBar {
     private int playMargin;
     private CompactBarLayout frame;
     private LiquidGlass.Backdrop glass;
+    private GlassPlayerTransition nativeTransition;
+    private boolean transitionPending;
     private float previousAlpha;
     private float nextAlpha;
     private float navAlpha;
@@ -45,11 +48,13 @@ public final class CompactBottomBar {
     private boolean fadeBlur;
     private float playerOffset;
     private float appliedOffset;
+    private float slide;
 
     public CompactBottomBar(ViewGroup root, View navigation, View coordinator, Runnable left, Runnable search) {
         this.root = root;
         this.navigation = navigation;
         this.coordinator = coordinator;
+        sheet = LiquidGlass.find(coordinator, "player_sheet_container");
         navBlur = LiquidGlass.find(root, "bottom_nav_blur");
         size = dp(48);
         gap = dp(14);
@@ -81,12 +86,11 @@ public final class CompactBottomBar {
         button.setContentDescription(item.isSelected() ? PatchSettings.label(root.getContext(), "expand_bottom_bar")
                 : item.getContentDescription());
         button.setStateDescription(item.isSelected() ? item.getContentDescription() : null);
-        if (sharedGlass) {
-            // The mini-player draws the whole row. Keep each native icon and touch target independent.
-            button.setBackground(null);
-        } else if (navigation.getBackground() instanceof GlassDrawable material) {
+        if (navigation.getBackground() instanceof GlassDrawable material) {
             GlassDrawable fallback = new GlassDrawable(button, null);
             fallback.dark = material.dark;
+            // The mini-player draws both circles until the sheet takes over its glass.
+            if (sharedGlass) fallback.setAlpha(0);
             button.setBackground(fallback);
         } else {
             int drawable = root.getResources().getIdentifier("bg_apple_material", "drawable", root.getContext().getPackageName());
@@ -175,6 +179,7 @@ public final class CompactBottomBar {
         fadeBlur = !liveNavigation && navBlur != null && navBlur.getVisibility() == View.VISIBLE;
         if (fadeBlur) blurAlpha = navBlur.getAlpha();
         playerOffset = appliedOffset = coordinator.getTranslationY();
+        slide = 0f;
         return true;
     }
 
@@ -222,8 +227,54 @@ public final class CompactBottomBar {
         button.setY(top);
         button.setScaleX(frame.buttonScale);
         button.setScaleY(frame.buttonScale);
-        button.setAlpha(frame.buttonAlpha);
-        button.setVisibility(frame.buttonAlpha > 0f ? View.VISIBLE : View.INVISIBLE);
+        fadeButton(button);
+    }
+
+    private void fadeButton(ImageButton button) {
+        float alpha = frame.sideAlpha(slide);
+        if (glass != null && button.getBackground() instanceof GlassDrawable fallback) {
+            fallback.setAlpha(slide > 0f ? 255 : 0);
+        }
+        button.setAlpha(alpha);
+        button.setVisibility(alpha > 0f ? View.VISIBLE : View.INVISIBLE);
+        button.setEnabled(slide == 0f);
+    }
+
+    public float slideProgress() { return slide; }
+
+    public void slide(float offset) {
+        if (!Float.isFinite(offset)) return;
+        slide = Math.max(0f, Math.min(1f, offset));
+        transitionPending = true;
+        if (mini == null) return;
+        // The native sheet already moves vertically and morphs from the live mini bounds.
+        // Interpolate just the extra distance from the compact row to the normal origin.
+        movePlayer();
+        fadeButton(leftButton);
+        if (frame.search) fadeButton(searchButton);
+    }
+
+    public void updateTransition(View content) {
+        if (!transitionPending) return;
+        transitionPending = false;
+        // GlassMiniPlayer owns the same transition when its material is installed.
+        if (content == null || content.getBackground() instanceof GlassDrawable) return;
+        if (nativeTransition == null && slide > 0f && sheet instanceof ViewGroup group
+                && LiquidGlass.find(sheet, "player_root") instanceof ViewGroup player
+                && player.findViewById(content.getId()) == content) {
+            nativeTransition = new GlassPlayerTransition(group, player, content, null);
+        }
+        if (nativeTransition != null) nativeTransition.update(slide, null);
+    }
+
+    private void movePlayer() {
+        appliedOffset = playerOffset + frame.sheetShift(slide);
+        coordinator.setTranslationY(appliedOffset);
+        if (miniBlur != null && miniBlur.getVisibility() == View.VISIBLE) {
+            place(miniBlur, parentBounds.left + miniBounds.left + frame.left,
+                    parentBounds.top + miniBounds.top + Math.round(frame.sheetShift(slide)),
+                    frame.miniWidth, miniBounds.height());
+        }
     }
 
     public void layout(float progress) {
@@ -235,14 +286,10 @@ public final class CompactBottomBar {
         compactControls(progress);
         // Move the sheet's touch boundary too. The list must receive touches in the
         // space that the full-width mini-player used to occupy.
-        appliedOffset = playerOffset + frame.shift;
-        coordinator.setTranslationY(appliedOffset);
+        movePlayer();
         place(mini, left, miniBounds.top, frame.miniWidth, miniBounds.height());
-        if (miniBlur != null && miniBlur.getVisibility() == View.VISIBLE) {
-            place(miniBlur, parentBounds.left + left, parentBounds.top + miniBounds.top + frame.shift,
-                    frame.miniWidth, miniBounds.height());
-        }
-        float navFade = frame.navigationFade;
+        if (slide > 0f) transitionPending = true;
+        float navFade = slide > 0f ? 0f : frame.navigationFade;
         navigation.setAlpha(navAlpha * navFade);
         navigation.setVisibility(navFade == 0f ? View.INVISIBLE : View.VISIBLE);
         if (frame.needsNavigationRedraw(liveNavigation)) navigation.invalidate();
@@ -257,6 +304,11 @@ public final class CompactBottomBar {
     }
 
     public void restore() {
+        if (nativeTransition != null) {
+            nativeTransition.release(null);
+            nativeTransition = null;
+        }
+        transitionPending = false;
         if (mini == null) return;
         if (glass != null) glass.setCompactRow(null);
         glass = null;

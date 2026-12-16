@@ -139,7 +139,8 @@ final class GlassBackdrop implements LiquidGlass.Backdrop {
         int captureWidth = compact == null ? (int) Math.ceil(width) : compact.width;
         int originX = padding + (compact == null ? 0 : compact.left);
         boolean animating = compact != null && compact.animating();
-        int buttonY = compact != null && !animating ? compact.buttonY : 0;
+        // The shared side circles stay anchored while the returning pill bounces.
+        int buttonY = compact != null && !animating ? compact.buttonY - Math.round(navigation.getTranslationY()) : 0;
         float translation = compact == null ? 0f : navigation.getTranslationX();
         float scaleX = compact == null ? 1f : navigation.getScaleX();
         float scaleY = compact == null ? 1f : navigation.getScaleY();
@@ -183,7 +184,7 @@ final class GlassBackdrop implements LiquidGlass.Backdrop {
                 animating ? compact.edge : 0f, animating && compact.search ? 1f : 0f);
         if (!animating && compact != null) {
             surfaceOptics.setFloatUniform("buttons", compact.leftCenter(), compact.rightCenter(),
-                    compact.buttonY + (compact.size - height) * 0.5f, compact.size * compact.buttonScale);
+                    buttonY + (compact.size - height) * 0.5f, compact.size * compact.buttonScale);
         } else {
             surfaceOptics.setFloatUniform("buttons", 0f, 0f, 0f, 0f);
         }
