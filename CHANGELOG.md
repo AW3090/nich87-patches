@@ -1,3 +1,9 @@
+## [1.13.0-dev.17](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.16...v1.13.0-dev.17) (2026-12-16)
+
+### ✨ New Features
+
+* Add personalized music recommendations to the Apple Music library ([c57addf](https://github.com/Nich87/nich87-patches/commit/c57addfd16a2774195468c60f7c6cf7b462c9c04))
+
 ## [1.13.0-dev.16](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.15...v1.13.0-dev.16) (2026-12-14)
 
 ### 🐛 Bug Fixes

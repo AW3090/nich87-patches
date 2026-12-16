@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-14T22:36:40",
-  "description": "## [1.13.0-dev.16](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.15...v1.13.0-dev.16) (2026-12-14)\n\n### 🐛 Bug Fixes\n\n* Restore Liquid Glass on Apple Music artist pages on phones and tablets ([0440dfe](https://github.com/Nich87/nich87-patches/commit/0440dfea06a3fb7f28954c8d7c8dec4733768f8b)), closes [#49](https://github.com/Nich87/nich87-patches/issues/49)",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.13.0-dev.16/patches-1.13.0-dev.16.mpp",
+  "created_at": "2026-12-16T08:12:34",
+  "description": "## [1.13.0-dev.17](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.16...v1.13.0-dev.17) (2026-12-16)\n\n### ✨ New Features\n\n* Add personalized music recommendations to the Apple Music library ([c57addf](https://github.com/Nich87/nich87-patches/commit/c57addfd16a2774195468c60f7c6cf7b462c9c04))",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.13.0-dev.17/patches-1.13.0-dev.17.mpp",
   "signature_download_url": "",
-  "version": "1.13.0-dev.16"
+  "version": "1.13.0-dev.17"
 }
