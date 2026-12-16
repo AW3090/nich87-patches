@@ -73,7 +73,7 @@ target APK. Do not run `generatePatchesList` merely to validate loading:
 that task replaces the release-managed `patches-list.json`.
 
 The Apple Music patches target `com.apple.android.music` 7.0.0 (1614),
-7.0.1 (1622), 7.0.2 (1624), 7.0.3 (1626), and 7.1.0-beta (1629). Their tested
+7.0.1 (1622), 7.0.2 (1624), 7.0.3 (1626), 7.1.0-beta (1629), and 7.1.0 (1635). Their tested
 input is an APK merged from an arm64 split set. Merge APKM or XAPK splits before
 applying the patches. Each patch can be selected independently.
 Android 13+ provides live refraction. Older versions retain the native blur;
@@ -307,7 +307,7 @@ and bundle internal scroll-sync recovery after manual scrolling.
 ### On-device vocal separation
 
 Enable `On-device vocal separation` for a merged arm64 Apple Music 7.0.0
-(1614), 7.0.1 (1622), 7.0.2 (1624), 7.0.3 (1626), or 7.1.0-beta (1629) APK.
+(1614), 7.0.1 (1622), 7.0.2 (1624), 7.0.3 (1626), 7.1.0-beta (1629), or 7.1.0 (1635) APK.
 Tap the microphone above the lyrics screen's playback controls.
 Select `Prepare model` to download the approximately 30 MB UVR-MDX-NET 3 model.
 After preparation, tap the microphone to turn Sing on. The button grows into
@@ -413,7 +413,7 @@ while `floating_search_bar_blur` and `option_button_blur` bind across both
 phones and tablets.
 
 On Compose pages without a local `BlurTarget`, floating actions and the
-7.1.0-beta search field use Haze instead. `GlassHaze` filters Haze's own
+7.1.0 and 7.1.0-beta search fields use Haze instead. `GlassHaze` filters Haze's own
 cropped layer with a small pre-blur and the same surface optics, without
 sampling an ancestor that also draws the control. Its effect cache uses the
 theme, scaled pixel density, surface dimensions, crop offset and glass settings.
@@ -433,7 +433,7 @@ source instead of `button_c`.
 ### Playlist header metadata
 
 `Fix playlist header metadata` is an independent, opt-in patch for Apple Music
-7.1.0-beta (1629). At the playlist track-count merge, it fills missing audio
+7.1.0-beta (1629) and 7.1.0 (1635). At the playlist track-count merge, it fills missing audio
 traits and last-modified dates from the matching library response. Existing
 catalog values take priority. It does not cache metadata between playlists,
 derive badges from individual songs or override the app's display rules.

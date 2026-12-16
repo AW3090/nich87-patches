@@ -64,8 +64,14 @@ val libraryToolsPatch = bytecodePatch(
 
     execute {
         val versionName = packageMetadata.versionName
-        val beta = versionName == APPLE_MUSIC_710_BETA
-        val use701Bindings = uses701LibraryBindings(versionName)
+        val (menu, state) = when {
+            versionName == APPLE_MUSIC_710 -> "Lpm0;" to LibraryComposeMenuState("Lpn0;", "Lwce;", "Lm94;")
+            versionName == APPLE_MUSIC_710_BETA -> "Lmm0;" to LibraryComposeMenuState("Lmn0;", "Lsce;", "Ly84;")
+            uses701LibraryBindings(versionName) -> "LBa/T;" to LibraryComposeMenuState(
+                "LBa/C;", "Lz0/t0;", if (uses702ComposeComposer(versionName)) "Lz0/n;" else "Lz0/m;",
+            )
+            else -> "LAa/U;" to LibraryComposeMenuState("LAa/C;", "Lz0/p0;", "Lz0/m;")
+        }
         listOf(
             "Lcom/apple/android/music/library3/LibraryComposeContentFragment;",
             "Lcom/apple/android/music/library2/LibraryRecyclerContentFragment;",
@@ -76,18 +82,14 @@ val libraryToolsPatch = bytecodePatch(
                 "invoke-static/range {p0 .. p1}, Lapp/voidhack/extension/applemusic/library/LibraryMenu;->addMenu(Ljava/lang/Object;Landroid/view/Menu;)V",
             )
         }
-        LibraryComposeMenu(if (beta) "Lmm0;" else if (use701Bindings) "LBa/T;" else "LAa/U;").method.addInstructions(
+        LibraryComposeMenu(menu).method.addInstructions(
             0,
             """
                 invoke-static/range {p1 .. p2}, Lapp/voidhack/extension/applemusic/library/LibraryMenu;->withTools(Ljava/util/List;Landroid/content/Context;)Ljava/util/List;
                 move-result-object p1
             """,
         )
-        LibraryComposeMenuState(
-            definingClass = if (beta) "Lmn0;" else if (use701Bindings) "LBa/C;" else "LAa/C;",
-            stateType = if (beta) "Lsce;" else if (use701Bindings) "Lz0/t0;" else "Lz0/p0;",
-            composerType = if (beta) "Ly84;" else if (uses702ComposeComposer(versionName)) "Lz0/n;" else "Lz0/m;",
-        ).method.addInstructions(
+        state.method.addInstructions(
             0,
             """
                 invoke-static/range {p1 .. p2}, Lapp/voidhack/extension/applemusic/library/LibraryMenu;->withMenuState(Ljava/lang/Object;Ljava/util/List;)Ljava/util/List;

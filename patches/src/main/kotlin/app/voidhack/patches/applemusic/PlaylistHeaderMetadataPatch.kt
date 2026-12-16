@@ -5,8 +5,6 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.methodCall
-import app.morphe.patcher.patch.AppTarget
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.AccessFlags
@@ -36,15 +34,7 @@ val playlistHeaderMetadataPatch = bytecodePatch(
     description = "Keeps audio badges and the updated date when a playlist refresh omits them from the catalog response.",
     default = false,
 ) {
-    compatibleWith(
-        Compatibility(
-            name = checkNotNull(appleMusicCompatibility.name),
-            packageName = checkNotNull(appleMusicCompatibility.packageName),
-            apkFileType = appleMusicCompatibility.apkFileType,
-            appIconColor = appleMusicCompatibility.appIconColor,
-            targets = listOf(AppTarget(version = APPLE_MUSIC_710_BETA, versionCode = 1629)),
-        ),
-    )
+    compatibleWith(appleMusic710Compatibility)
 
     execute {
         val merge = PlaylistResponseMerge.method

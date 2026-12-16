@@ -2,9 +2,6 @@ package app.voidhack.patches.applemusic
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.patch.ApkFileType
-import app.morphe.patcher.patch.AppTarget
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
 
@@ -16,16 +13,7 @@ val bottomBarVisibilityPatch = bytecodePatch(
     description = "Choose which tabs appear in the phone bottom bar and tablet navigation in Apple Music settings.",
     default = false,
 ) {
-    compatibleWith(Compatibility(
-        name = "Apple Music",
-        packageName = "com.apple.android.music",
-        apkFileType = ApkFileType.APK,
-        appIconColor = 0xFA243C,
-        targets = listOf(
-            AppTarget(version = "7.0.3", versionCode = 1626),
-            AppTarget(version = "7.1.0-beta", versionCode = 1629),
-        ),
-    ))
+    compatibleWith(appleMusic703AndLaterCompatibility)
     dependsOn(appleMusicSettingsPatch, menuStrings, navigationMenuPatch)
     execute {
         AppleMusicAppOnCreate.method.apply {

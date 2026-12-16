@@ -122,7 +122,7 @@ final class RecommendationPlayback extends MediaBrowser.ConnectionCallback {
             MusicReflection.call(builder, "startItemIndex", 0);
             Object provider = MusicReflection.call(builder, "build");
             String player = MusicReflection.binding("com.apple.android.music.player.I0",
-                    "com.apple.android.music.player.L0", "xtf");
+                    "com.apple.android.music.player.L0", "xtf", "quf");
             // Insert at the current position and play immediately. A replace request
             // can route this provider through a confirmation dialog that releases it.
             MusicReflection.invoke(player, MusicReflection.binding("D", "B"),

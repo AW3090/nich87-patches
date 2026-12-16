@@ -12,16 +12,16 @@ final class MusicReflection {
     interface Action { void run() throws ReflectiveOperationException; }
 
     // The patch selects the binding once for the target APK.
-    static String binding(String version700, String version701, String version710) {
+    static String binding(String version700, String version701, String version710Beta, String version710) {
         return version700;
     }
 
     static String binding(String version70, String version710) {
-        return binding(version70, version70, version710);
+        return binding(version70, version70, version710, version710);
     }
 
     static Object action(Action action) throws ReflectiveOperationException {
-        Class<?> function = Class.forName(binding("pi.a", "oi.a", "um8"));
+        Class<?> function = Class.forName(binding("pi.a", "oi.a", "um8", "ao8"));
         Object unit = Class.forName("kotlin.Unit").getField("a").get(null);
         return Proxy.newProxyInstance(function.getClassLoader(), new Class<?>[]{function}, (proxy, method, args) -> {
             switch (method.getName()) {

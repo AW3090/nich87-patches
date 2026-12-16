@@ -107,7 +107,7 @@ final class RecommendationHistory {
                     int index = (Integer) call(result, "indexAtPersistentID", entry.getKey());
                     if (index < 0 || index >= count) continue;
                     try (MusicReflection.Handle entity = new MusicReflection.Handle(call(result, "getItemAtIdx", index))) {
-                        Object album = invoke(binding("C6.a", "u7i"), "b", entity.value);
+                        Object album = invoke(MusicLibrary.ENTITY_CONVERTER, "b", entity.value);
                         if (album != null) entry.setValue(text(album, "getGenreName").trim());
                     }
                 }
