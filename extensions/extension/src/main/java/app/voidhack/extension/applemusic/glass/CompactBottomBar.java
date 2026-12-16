@@ -41,6 +41,7 @@ public final class CompactBottomBar {
     private float navAlpha;
     private float blurAlpha;
     private boolean liveNavigation;
+    private boolean restoreOverlappingRendering;
     private boolean fadeBlur;
     private float playerOffset;
     private float appliedOffset;
@@ -168,6 +169,9 @@ public final class CompactBottomBar {
         }
         navAlpha = navigation.getAlpha();
         liveNavigation = navigation.getBackground() instanceof GlassDrawable nav && nav.backdrop != null;
+        // A group alpha layer clips the glass shadow to the navigation view's bounds.
+        restoreOverlappingRendering = liveNavigation && navigation.getHasOverlappingRendering();
+        if (restoreOverlappingRendering) navigation.forceHasOverlappingRendering(false);
         fadeBlur = !liveNavigation && navBlur != null && navBlur.getVisibility() == View.VISIBLE;
         if (fadeBlur) blurAlpha = navBlur.getAlpha();
         playerOffset = appliedOffset = coordinator.getTranslationY();
@@ -263,6 +267,10 @@ public final class CompactBottomBar {
         place(mini, miniBounds.left, miniBounds.top, miniBounds.width(), miniBounds.height());
         if (miniBlur != null) place(miniBlur, blurBounds.left, blurBounds.top, blurBounds.width(), blurBounds.height());
         navigation.setAlpha(navAlpha);
+        if (restoreOverlappingRendering) {
+            navigation.forceHasOverlappingRendering(true);
+            navigation.invalidate();
+        }
         if (navigation.getVisibility() == View.INVISIBLE) navigation.setVisibility(View.VISIBLE);
         if (fadeBlur) {
             navBlur.setAlpha(blurAlpha);
