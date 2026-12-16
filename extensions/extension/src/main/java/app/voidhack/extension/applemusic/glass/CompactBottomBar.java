@@ -1,12 +1,14 @@
 package app.voidhack.extension.applemusic.glass;
 
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.TextView;
 
 import app.voidhack.extension.applemusic.library.PatchSettings;
 
@@ -24,6 +26,8 @@ public final class CompactBottomBar {
     private final int size;
     private final int gap;
     private View mini;
+    private TextView tabLabel;
+    private ColorStateList tabColors;
     private View previous;
     private View next;
     private View play;
@@ -73,7 +77,6 @@ public final class CompactBottomBar {
         button.setSelected(item.isSelected());
         button.setImageState(item.isSelected() ? new int[]{android.R.attr.state_checked} : new int[0], true);
         ColorStateList iconTint = tint != null ? tint : icon.getImageTintList();
-        if (iconTint != null) button.setImageTintList(iconTint);
         button.setContentDescription(item.isSelected() ? PatchSettings.label(root.getContext(), "expand_bottom_bar")
                 : item.getContentDescription());
         button.setStateDescription(item.isSelected() ? item.getContentDescription() : null);
@@ -89,25 +92,58 @@ public final class CompactBottomBar {
             if (drawable != 0) button.setBackgroundResource(drawable);
             button.setElevation(navigation.getElevation());
         }
+        if (iconTint != null) updateButtonColor(button, iconTint);
         int padding = dp(9);
         button.setPadding(padding, padding, padding, padding);
         return true;
     }
 
+    private ColorStateList iconTint() {
+        try {
+            return (ColorStateList) navigation.getClass().getMethod("getItemIconTintList").invoke(navigation);
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
+    }
+
+    public void updateColors() {
+        // Apple Music retints the hidden tabs when a detail page changes the surface color.
+        if (tabLabel == null || tabLabel.getTextColors() == tabColors) return;
+        tabColors = tabLabel.getTextColors();
+        boolean dark = Color.luminance(tabColors.getDefaultColor()) > 0.5f;
+        ColorStateList tint = navigation.getBackground() instanceof GlassDrawable
+                ? GlassController.tabColors(GlassController.resolveAccent(navigation, dark), dark)
+                : iconTint();
+        if (tint == null) tint = tabColors;
+        updateButtonColor(leftButton, tint);
+        if (frame.search) updateButtonColor(searchButton, tint);
+    }
+
+    private static void updateButtonColor(ImageButton button, ColorStateList tint) {
+        button.setImageTintList(tint);
+        if (button.getBackground() == null) return;
+        boolean dark = Color.luminance(tint.getDefaultColor()) > 0.5f;
+        if (button.getBackground() instanceof GlassDrawable fallback) {
+            fallback.dark = dark;
+            fallback.invalidateSelf();
+        } else {
+            String color = dark ? "apple_material_background_dark" : "apple_material_background_light";
+            int id = button.getResources().getIdentifier(color, "color", button.getContext().getPackageName());
+            if (id != 0) button.setBackgroundTintList(button.getContext().getColorStateList(id));
+        }
+    }
+
     public boolean begin(View content, View left, View search) {
         if (content == null || left == null || !(content.getParent() instanceof View parent)) return false;
-        ColorStateList tint;
-        try {
-            tint = (ColorStateList) navigation.getClass().getMethod("getItemIconTintList").invoke(navigation);
-        } catch (ReflectiveOperationException ignored) {
-            tint = null;
-        }
+        ColorStateList tint = iconTint();
         LiquidGlass.Backdrop backdrop = content.getBackground() instanceof GlassDrawable material
                 ? material.backdrop : null;
         if (!configure(leftButton, left, tint, backdrop != null)) return false;
         boolean showSearch = search != null && configure(searchButton, search, tint, backdrop != null);
         int spare = content.getWidth() - (size + gap) * (showSearch ? 2 : 1) - dp(112);
         if (spare < 0) return false;
+        tabLabel = GlassController.visibleLabel(left);
+        tabColors = tabLabel == null ? null : tabLabel.getTextColors();
         glass = backdrop;
         frame = new CompactBarLayout(content.getWidth(), size, gap, Math.min(dp(7), spare / 2), showSearch);
         mini = content;
@@ -235,6 +271,8 @@ public final class CompactBottomBar {
         leftButton.setVisibility(View.INVISIBLE);
         searchButton.setVisibility(View.INVISIBLE);
         mini = miniBlur = previous = next = play = null;
+        tabLabel = null;
+        tabColors = null;
     }
 
     public void release() {

@@ -44,6 +44,16 @@ public class BottomBarMinimizePolicyTest {
         assertEquals(MINIMIZED, bar.state());
     }
 
+    @Test public void openingDetailsKeepsTheCompactRowButRestartsUpwardTravel() {
+        bar.onScroll(60f, false);
+        bar.onScroll(-25f, false);
+        bar.onScrollSourceHidden();
+        bar.onScroll(-7f, false);
+        assertEquals(MINIMIZED, bar.state());
+        bar.onScroll(-25f, false);
+        assertEquals(EXPANDED, bar.state());
+    }
+
     @Test public void sustainedUpwardTravelExpandsAwayFromTheTop() {
         bar.onScroll(100f, false);
         bar.onScroll(-31f, false);

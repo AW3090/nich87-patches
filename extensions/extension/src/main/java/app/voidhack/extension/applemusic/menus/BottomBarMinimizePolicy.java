@@ -93,6 +93,10 @@ final class BottomBarMinimizePolicy<T> {
         distance = 0f;
     }
 
+    void onScrollSourceHidden() {
+        distance = 0f;
+    }
+
     void onScroll(float deltaDp, boolean atTop) {
         if (!canMinimize()) return;
         if (atTop) {

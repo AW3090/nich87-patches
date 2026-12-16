@@ -159,7 +159,7 @@ final class GlassController implements View.OnAttachStateChangeListener,
         return true;
     }
 
-    private static TextView visibleLabel(View view) {
+    static TextView visibleLabel(View view) {
         if (view.getVisibility() != View.VISIBLE) return null;
         if (view instanceof TextView) return (TextView) view;
         if (view instanceof ViewGroup) {
@@ -172,11 +172,15 @@ final class GlassController implements View.OnAttachStateChangeListener,
         return null;
     }
 
+    static ColorStateList tabColors(int active, boolean dark) {
+        return new ColorStateList(
+                new int[][]{{android.R.attr.state_checked}, {android.R.attr.state_selected}, {}},
+                new int[]{active, active, dark ? 0xfff5f5f7 : 0xff161618});
+    }
+
     private void applyColors(int active) {
         if (tintAvailable) {
-            ColorStateList colors = new ColorStateList(
-                    new int[][]{{android.R.attr.state_checked}, {android.R.attr.state_selected}, {}},
-                    new int[]{active, active, material.dark ? 0xfff5f5f7 : 0xff161618});
+            ColorStateList colors = tabColors(active, material.dark);
             try {
                 navigation.getClass().getMethod("setItemIconTintList", ColorStateList.class).invoke(navigation, colors);
                 navigation.getClass().getMethod("setItemTextColor", ColorStateList.class).invoke(navigation, colors);
@@ -201,10 +205,14 @@ final class GlassController implements View.OnAttachStateChangeListener,
         if (assets != accentAssets || dark != accentDark) {
             accentAssets = assets;
             accentDark = dark;
-            accent = MaterialYouAccent.forSurface(navigation.getContext(), dark,
-                    dark ? LiquidGlass.ACTIVE_DARK : LiquidGlass.ACTIVE_LIGHT);
+            accent = resolveAccent(navigation, dark);
         }
         return accent;
+    }
+
+    static int resolveAccent(View navigation, boolean dark) {
+        return MaterialYouAccent.forSurface(navigation.getContext(), dark,
+                dark ? LiquidGlass.ACTIVE_DARK : LiquidGlass.ACTIVE_LIGHT);
     }
 
     private boolean lensCoversSelected(View selected) {

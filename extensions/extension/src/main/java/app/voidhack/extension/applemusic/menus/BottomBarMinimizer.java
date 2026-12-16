@@ -235,8 +235,13 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
     @Override public boolean onPreDraw() {
         if (!enabled) return true;
         View current = content == null || !content.isAttachedToWindow() ? sheet.findViewById(contentId) : content;
-        if (current != content || (minimizedFrom != null && !minimizedFrom.isShown())) {
+        if (current != content) {
             reset();
+        } else if (minimizedFrom != null && !minimizedFrom.isShown()) {
+            // Opening details replaces the list, but the compact row belongs to the tab.
+            scrollListener.reset();
+            minimizedFrom = null;
+            policy.onScrollSourceHidden();
         }
         if (current != content || (background != null && !background.isAttachedToWindow())) {
             restoreBackground();
@@ -253,7 +258,10 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
         updateBackground();
         if (!policy.canMinimize()) {
             if (row.active()) reset();
-        } else if (layoutPending && row.active()) row.layout(progress);
+        } else if (row.active()) {
+            row.updateColors();
+            if (layoutPending) row.layout(progress);
+        }
         layoutPending = false;
         return true;
     }
@@ -267,10 +275,8 @@ public final class BottomBarMinimizer implements View.OnAttachStateChangeListene
     void scroll(View source, float delta, boolean atTop) {
         BottomBarMinimizePolicy.State before = policy.state();
         policy.onScroll(delta / density, atTop);
-        if (before != policy.state()) {
-            minimizedFrom = policy.state() == BottomBarMinimizePolicy.State.MINIMIZED ? source : null;
-            animate();
-        }
+        minimizedFrom = policy.state() == BottomBarMinimizePolicy.State.MINIMIZED ? source : null;
+        if (before != policy.state()) animate();
     }
 
     private void openTab(View item) {
