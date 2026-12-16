@@ -454,6 +454,27 @@ column of both lyrics and Up Next, giving the right-hand lyrics and Up Next
 panels full top-to-bottom height with a compact 12 dp edge fade and a centered
 source pill footer when LRCLIB is active.
 
+### Playback history
+
+Select **Playback history** and open **Library → Playback History**. The
+patch works on its own or alongside **Music recommendations**.
+
+- **This Device** reads the history in the Apple Music queue, newest first.
+  Repeat plays stay separate. Clearing the native history also clears this
+  view on refresh.
+- **Apple Music** shows recent songs for the signed-in account.
+- **Albums & More** opens recently played albums, playlists and stations
+  in Apple Music.
+
+Use **Refresh** to reload the selected list. **Show More** appears when
+Apple returns another page. Apple controls how far the history goes back.
+The patch does not keep a separate listening log or send history to third
+parties.
+
+Tap a song to play it in place while keeping the existing queue. Tap the
+current song to pause or resume. Songs without a usable Apple Music
+catalog ID remain visible with playback disabled.
+
 ### Music recommendations
 
 Select the optional **Music recommendations** patch and open **Library →

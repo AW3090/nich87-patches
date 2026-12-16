@@ -5,7 +5,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Date;
@@ -26,8 +25,6 @@ import static app.voidhack.extension.applemusic.library.MusicReflection.invoke;
 import static app.voidhack.extension.applemusic.library.MusicReflection.text;
 
 final class RecommendationHistory {
-    private static final String RECENT =
-            "https://amp-api.music.apple.com/v1/me/recent/played/tracks?types=songs&limit=30";
     private static final Pattern CATALOG_ID = Pattern.compile("[1-9][0-9]{0,18}");
     // Apple converts a missing native date (zero seconds since 2001) to this Date.
     private static final long APPLE_EPOCH_MILLIS = 978307200000L;
@@ -41,14 +38,14 @@ final class RecommendationHistory {
         MusicLibrary library = null;
         try {
             library = new MusicLibrary(cancelled);
-            readHistory(library, tracks);
+            library.forEachHistorySong(song -> addSong(tracks, song, true));
         } catch (IOException | ReflectiveOperationException ignored) {
             // Apple can supply recent tracks even before the local library is ready.
         }
         if (library != null) fillAlbumGenres(library, tracks);
         if (tracks.isEmpty() || tracks.stream().anyMatch(track -> track.genre.isEmpty() || track.artist.isEmpty())) {
             try {
-                byte[] bytes = new UnavailableCatalog(cancelled).ampGet("recent_tracks", RECENT);
+                byte[] bytes = new UnavailableCatalog(cancelled).ampGet("recent_tracks", RecentPlayback.url(false, 0));
                 mergeRecent(tracks, new JSONObject(new String(bytes, StandardCharsets.UTF_8)).getJSONArray("data"));
             } catch (IOException | JSONException failure) {
                 if (library == null) throw new IOException("recent_tracks", failure);
@@ -75,24 +72,6 @@ final class RecommendationHistory {
             }
         }
         return Locale.getDefault().getCountry();
-    }
-
-    private static void readHistory(MusicLibrary library, List<Track> tracks) throws ReflectiveOperationException {
-        try (MusicReflection.Handle results = new MusicReflection.Handle(
-                call(library.nativeLibrary, "queryItemsFromHistoryPlaylist"))) {
-            Object result = results.get();
-            int count = (Integer) call(result, "numOfItems");
-            for (int i = 0; i < count; i++) {
-                library.checkCancelled();
-                try (MusicReflection.Handle entity = new MusicReflection.Handle(call(result, "getItemAtIdx", i))) {
-                    try {
-                        addSong(tracks, invoke(binding("C6.a", "u7i"), "g", entity.value), true);
-                    } catch (InvocationTargetException ignored) {
-                        // Apple's converter rejects invalid and unsupported media entities.
-                    }
-                }
-            }
-        }
     }
 
     private static void addSong(List<Track> tracks, Object song, boolean history)

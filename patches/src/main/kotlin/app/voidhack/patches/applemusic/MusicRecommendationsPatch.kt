@@ -7,6 +7,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLa
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.methodCall
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.string
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.AccessFlags
@@ -14,6 +15,7 @@ import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 
@@ -30,6 +32,13 @@ private object LibrarySectionRow : Fingerprint(
         method.parameterTypes[1] == SECTION && method.parameterTypes[2] == STATE },
 )
 
+private object LibraryGrid : Fingerprint(
+    name = "invoke",
+    parameters = listOf(OBJECT),
+    returnType = OBJECT,
+    filters = listOf(string("library_tooltip")),
+)
+
 private class LibrarySlot(type: String) : Fingerprint(
     definingClass = type,
     name = "invoke",
@@ -37,14 +46,10 @@ private class LibrarySlot(type: String) : Fingerprint(
     returnType = OBJECT,
 )
 
-@Suppress("unused")
-val musicRecommendationsPatch = bytecodePatch(
-    name = "Music recommendations",
-    description = "Adds a Library section with Apple Music songs picked from listening history, favorite genres and related artists.",
-    default = false,
-) {
-    dependsOn(appleMusicLibraryBindings, settingsStrings("recommendations", "strings"))
-    compatibleWith(appleMusicCompatibility)
+private val libraryPlaybackStrings = settingsStrings("libraryplayback", "strings")
+
+private val libraryRowsPatch = bytecodePatch {
+    dependsOn(appleMusicLibraryBindings)
 
     execute {
         val beta = packageMetadata.versionName == APPLE_MUSIC_710_BETA
@@ -60,29 +65,24 @@ val musicRecommendationsPatch = bytecodePatch(
         val sections = mutableClassDefBy(SECTION)
         check(sections.methods.any { it.name == "<init>" &&
             it.parameterTypes.joinToString("") == "Ljava/lang/String;IIILjava/lang/String;I" })
-        val render = ImmutableMethod(SECTION, "voidhackRecommendations",
-            listOf(ImmutableMethodParameter(OBJECT, null, null)), "V",
+        val render = ImmutableMethod(SECTION, "voidhackLibraryRow",
+            listOf(OBJECT, ROW).map { ImmutableMethodParameter(it, null, null) }, "V",
             AccessFlags.PUBLIC.value or AccessFlags.STATIC.value, null, null,
-            MutableMethodImplementation(8)).toMutable()
+            MutableMethodImplementation(9)).toMutable()
         render.addInstructions(0, """
-            invoke-static {}, $ROW->titleId()I
-            move-result v3
-            if-eqz v3, :done
+            if-eqz p1, :done
             new-instance v0, $SECTION
-            const-string v1, "VOIDHACK_RECOMMENDATIONS"
+            iget-object v1, p1, $ROW->key:Ljava/lang/String;
             const/4 v2, 0x0
+            iget v3, p1, $ROW->title:I
             const/4 v4, -0x1
-            const-string v5, "recommendations"
-            sget-object v6, $SECTION->MADEFORYOU:$SECTION
-            invoke-virtual {v6}, $SECTION->getIconResource()I
-            move-result v6
+            move-object v5, v1
+            iget v6, p1, $ROW->icon:I
             invoke-direct/range {v0 .. v6}, $SECTION-><init>(Ljava/lang/String;IIILjava/lang/String;I)V
             move-object v1, v0
             const/4 v0, 0x0
             sget-object v2, $STATE->NORMAL:$STATE
-            invoke-static {}, $ROW->action()$OBJECT
-            move-result-object v3
-            if-eqz v3, :done
+            iget-object v3, p1, $ROW->action:$OBJECT
             check-cast v3, $callback
             move-object v4, p0
             check-cast v4, $composer
@@ -93,18 +93,65 @@ val musicRecommendationsPatch = bytecodePatch(
         """)
         sections.methods.add(render)
 
-        // The library grid always reserves a full-width item above the editable rows.
-        val slot = LibrarySlot(if (beta) "Leab;" else "${LIBRARY}LibraryComposeContentFragment\$e;").method
-        val (index, instruction) = slot.instructions.withIndex().single { (_, insn) ->
-            val method = (insn as? ReferenceInstruction)?.reference as? MethodReference
-            method?.parameterTypes?.let { it.size == 5 && it[0] == STATE && it[3] == composer } == true
+        // LazyVerticalGrid overlays siblings in the same item. Give each enabled row
+        // a full span and include it in Apple's count of headers before editable items.
+        val grid = LibraryGrid.method
+        val code = grid.instructions
+        val key = code.indexOfFirst {
+            ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "library_tooltip"
         }
-        val call = instruction as FiveRegisterInstruction
-        slot.addInstructionsWithLabels(index + 1, """
-            sget-object v${call.registerG}, $STATE->NORMAL:$STATE
-            if-ne v${call.registerC}, v${call.registerG}, :skip
-            invoke-static {v${call.registerF}}, $render
-        """, ExternalLabel("skip", slot.instructions[index + 1]))
+        fun methodAt(index: Int) = (code[index] as ReferenceInstruction).reference as MethodReference
+        fun callAt(index: Int) = code[index] as FiveRegisterInstruction
+        val register = (key + 1..key + 2).first { code[it] is FiveRegisterInstruction }
+        val add = callAt(register)
+        val wrapper = methodAt(key - 1)
+        val count = methodAt(key - 12)
+        val increment = methodAt(key - 9)
+        val state = methodAt(register + 1)
+        check(wrapper.name == "<init>" && wrapper.parameterTypes.joinToString("") == "ILjava/lang/Object;Z")
+        check(count.returnType == "I" && increment.parameterTypes == listOf("I") &&
+            increment.definingClass == count.definingClass && state.name == "getValue")
+        check(methodAt(register).parameterTypes[3] == wrapper.definingClass)
+        val slot = methodAt(key - 4).definingClass
+        val content = mutableClassDefBy(ROW)
+        content.interfaces.add(mutableClassDefBy(slot).interfaces.single())
+        val invoke = ImmutableMethod(ROW, "invoke", List(3) { ImmutableMethodParameter(OBJECT, null, null) },
+            OBJECT, AccessFlags.PUBLIC.value, null, null, MutableMethodImplementation(4)).toMutable()
+        invoke.addInstructions(0, """
+            invoke-static {p2, p0}, $render
+            sget-object p0, Lkotlin/Unit;->a:Lkotlin/Unit;
+            return-object p0
+        """)
+        content.methods.add(invoke)
+
+        val item = "v${add.registerD}"
+        val lambda = "v${add.registerF}"
+        val flags = "v${add.registerG}"
+        val headers = "v${callAt(key - 12).registerC}"
+        val addItem = methodAt(register)
+        fun gridRow(name: String, group: Int) = """
+            sget-object $item, $ROW->$name:$ROW
+            if-eqz $item, :skip_$name
+            new-instance $lambda, ${wrapper.definingClass}
+            const $flags, $group
+            invoke-direct {$lambda, $flags, $item, v${callAt(key - 1).registerF}}, $wrapper
+            const/4 $flags, 0x4
+            const-string $item, "voidhack_$name"
+            invoke-static {v${add.registerC}, $item, v${add.registerE}, $lambda, $flags}, $addItem
+            invoke-interface {$headers}, $count
+            move-result $item
+            add-int/lit8 $item, $item, 0x1
+            invoke-interface {$headers, $item}, $increment
+            :skip_$name
+        """
+        grid.addInstructionsWithLabels(register + 1, """
+            invoke-interface {v${callAt(register + 1).registerC}}, $state
+            move-result-object $item
+            sget-object $lambda, $STATE->NORMAL:$STATE
+            if-ne $item, $lambda, :done
+            ${gridRow("recommendations", 0x7014ff01)}
+            ${gridRow("history", 0x7014ff02)}
+        """, ExternalLabel("done", code[register + 1]))
 
         // Apple uses a separate LazyColumn when a subscription is unavailable.
         val guest = when {
@@ -112,6 +159,42 @@ val musicRecommendationsPatch = bytecodePatch(
             uses701LibraryBindings(packageMetadata.versionName) -> "${LIBRARY}g1;"
             else -> "${LIBRARY}Z0;"
         }
-        LibrarySlot(guest).method.addInstruction(0, "invoke-static/range {p2 .. p2}, $render")
+        // The guest lambda only captures the upsell text, so read state from its fragment.
+        val guestSlot = LibrarySlot(guest).method
+        guestSlot.addInstructionsWithLabels(0, """
+            invoke-static {}, $ROW->fragment()$OBJECT
+            move-result-object v0
+            if-eqz v0, :skip
+            check-cast v0, ${fragment.type}
+            invoke-virtual {v0}, ${fragment.type}->getCurrentLibraryState()$STATE
+            move-result-object v0
+            sget-object v1, $STATE->NORMAL:$STATE
+            if-ne v0, v1, :skip
+            move-object/from16 v0, p2
+            sget-object v1, $ROW->recommendations:$ROW
+            invoke-static {v0, v1}, $render
+            sget-object v1, $ROW->history:$ROW
+            invoke-static {v0, v1}, $render
+        """, ExternalLabel("skip", guestSlot.instructions.first()))
     }
+}
+
+@Suppress("unused")
+val musicRecommendationsPatch = bytecodePatch(
+    name = "Music recommendations",
+    description = "Adds a Library section with Apple Music songs picked from listening history, favorite genres and related artists.",
+    default = false,
+) {
+    dependsOn(libraryRowsPatch, libraryPlaybackStrings, settingsStrings("recommendations", "strings"))
+    compatibleWith(appleMusicCompatibility)
+}
+
+@Suppress("unused")
+val playbackHistoryPatch = bytecodePatch(
+    name = "Playback history",
+    description = "Adds a Library section for browsing and playing recently played Apple Music tracks.",
+    default = false,
+) {
+    dependsOn(libraryRowsPatch, libraryPlaybackStrings, settingsStrings("history", "strings"))
+    compatibleWith(appleMusicCompatibility)
 }

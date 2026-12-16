@@ -1,6 +1,7 @@
 package app.voidhack.extension.applemusic.library;
 
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +45,32 @@ public final class MusicLibrary {
 
     List<Object> songs() throws ReflectiveOperationException {
         return query("queryItemsFromLibrary", null, false);
+    }
+
+    interface HistoryVisitor {
+        void accept(Object song) throws ReflectiveOperationException;
+    }
+
+    void forEachHistorySong(HistoryVisitor visitor) throws ReflectiveOperationException {
+        checkCancelled();
+        try (MusicReflection.Handle results = new MusicReflection.Handle(
+                call(nativeLibrary, "queryItemsFromHistoryPlaylist"))) {
+            Object result = results.get();
+            int count = (Integer) call(result, "numOfItems");
+            for (int i = 0; i < count; i++) {
+                checkCancelled();
+                try (MusicReflection.Handle entity = new MusicReflection.Handle(call(result, "getItemAtIdx", i))) {
+                    try {
+                        Object song = invoke(binding("C6.a", "u7i"), "g", entity.value);
+                        if (song != null && "com.apple.android.music.model.Song".equals(song.getClass().getName())) {
+                            visitor.accept(song);
+                        }
+                    } catch (InvocationTargetException ignored) {
+                        // Apple's converter rejects invalid and unsupported media entities.
+                    }
+                }
+            }
+        }
     }
 
     List<Object> playlists() throws ReflectiveOperationException {

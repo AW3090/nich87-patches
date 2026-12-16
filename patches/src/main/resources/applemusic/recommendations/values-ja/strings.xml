@@ -1,12 +1,10 @@
 <resources>
     <string name="voidhack_library_rec_title">おすすめ</string>
-    <string name="voidhack_library_rec_back">戻る</string>
     <string name="voidhack_library_rec_loading">再生履歴を確認しています…</string>
     <string name="voidhack_library_rec_finding">Apple Musicで楽曲を照合しています…</string>
     <string name="voidhack_library_rec_empty">Apple Musicで曲を聴くと、再生履歴に合わせたおすすめがここに表示されます。</string>
     <string name="voidhack_library_rec_unavailable">再生履歴を取得できませんでした。Apple Musicのサインイン状態と通信環境をご確認ください。</string>
     <string name="voidhack_library_rec_no_matches">新しい候補が見つかりませんでした。時間をおくか、別の曲を聴いてからお試しください。</string>
-    <string name="voidhack_library_rec_refresh">更新</string>
     <string name="voidhack_library_rec_genres">よく聴くジャンル</string>
     <string name="voidhack_library_rec_artists">よく聴くアーティスト</string>
     <string name="voidhack_library_rec_mix_genres">よく聴くジャンルから</string>
@@ -21,17 +19,12 @@
     <string name="voidhack_library_rec_reset_ratings">おすすめの評価をリセット</string>
     <string name="voidhack_library_rec_reset_message">このストアで付けた評価をすべて削除します。「好みではない」にした曲も再び候補に含まれます。</string>
     <string name="voidhack_library_rec_reset">リセット</string>
-    <string name="voidhack_library_rec_play">再生</string>
-    <string name="voidhack_library_rec_pause">一時停止</string>
-    <string name="voidhack_library_rec_previous">前の曲</string>
-    <string name="voidhack_library_rec_next">次の曲</string>
     <string name="voidhack_library_rec_next_mix">別の選曲を見る</string>
     <string name="voidhack_library_rec_genre">よく聴くジャンル：%1$s</string>
     <string name="voidhack_library_rec_artist">よく聴くアーティスト：%1$s</string>
     <string name="voidhack_library_rec_related">%1$s に関連するアーティスト</string>
     <string name="voidhack_library_rec_credit">%1$s が参加・%2$s</string>
     <string name="voidhack_library_rec_tags">%1$s と共通のタグ：%2$s</string>
-    <string name="voidhack_library_rec_play_failed">この曲を再生できませんでした。</string>
     <string name="voidhack_library_rec_feedback_hint">評価は次の選曲から反映されます。同じボタンをもう一度押すと取り消せます。Apple Musicのお気に入りには影響しません。</string>
     <string name="voidhack_library_rec_privacy">再生履歴は端末内で集計し、評価した曲の情報、照合結果、直近2回のおすすめ曲のIDを端末に保存します。Appleに楽曲の検索条件、MusicBrainzに最大2組のアーティスト名を送信します。Discogsには連携時のみ対応するアーティストIDを送信します。</string>
     <string name="voidhack_library_rec_connect">Discogsと連携</string>

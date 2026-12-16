@@ -78,6 +78,11 @@ final class UnavailableModels {
         }
 
         String contentArtworkUri(String packageName) {
+            return contentArtworkUri(packageName, persistentId, albumPersistentId, musicVideo, artworkToken);
+        }
+
+        static String contentArtworkUri(String packageName, long persistentId, long albumPersistentId,
+                                        boolean musicVideo, String artworkToken) {
             if (packageName == null || packageName.isEmpty()) return "";
             long targetPid;
             int contentType;
