@@ -1,3 +1,9 @@
+## [1.13.0-dev.19](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.18...v1.13.0-dev.19) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* Prevent clipping of the Apple Music glass bottom bar shadow during fades ([63bc26e](https://github.com/Nich87/nich87-patches/commit/63bc26e38e408f160e776b1a039f334706ff1fcb))
+
 ## [1.13.0-dev.18](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.17...v1.13.0-dev.18) (2026-12-16)
 
 ### 🐛 Bug Fixes
