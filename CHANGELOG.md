@@ -1,3 +1,9 @@
+## [1.13.0-dev.21](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.20...v1.13.0-dev.21) (2026-12-16)
+
+### ✨ New Features
+
+* Animate Apple Music transitions from the minimized player ([19ace80](https://github.com/Nich87/nich87-patches/commit/19ace807d547228cf2af344130422ed878651a95)), closes [#53](https://github.com/Nich87/nich87-patches/issues/53)
+
 ## [1.13.0-dev.20](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.19...v1.13.0-dev.20) (2026-12-16)
 
 ### ✨ New Features
