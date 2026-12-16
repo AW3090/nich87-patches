@@ -454,6 +454,69 @@ column of both lyrics and Up Next, giving the right-hand lyrics and Up Next
 panels full top-to-bottom height with a compact 12 dp edge fade and a centered
 source pill footer when LRCLIB is active.
 
+### Music recommendations
+
+Select the optional **Music recommendations** patch and open **Library →
+Recommendations**. The page opens on the mix after the last one you viewed.
+Choose **Genres**, **Artists** or **Discover** to switch directly, or tap
+**Next mix** to cycle through them. **Refresh** also reloads listening history.
+Each mix favors songs outside the last two lists, including reissues with
+the same artist and title. Songs may repeat if the catalog has few matches.
+
+Tap a song to play it without closing the page. The selected song and the
+remaining visible suggestions, excluding tracks you have disliked, are
+inserted before the previous current song. The existing queue is preserved.
+Tap the current song to pause or resume. The controls at the bottom follow
+the Apple Music session and remain available when you switch mixes.
+
+Use **Like** or **Dislike** beside a song to personalize future mixes.
+Tap the selected rating again to undo it or select the other rating to
+change it. Ratings influence the artists and genres queried and the ranking
+of new songs. Disliked songs and matching reissues are excluded from future
+mixes. Rating a song leaves the active queue and Apple Music favorites
+unchanged. **Reset recommendation ratings** clears these preferences.
+
+To test queue retention, start an album and manually queue another song
+while tracks remain. Select a recommendation in the middle of the list.
+Check that no queue replacement prompt appears, the selected title becomes
+current, and the original queue follows the recommendations in order.
+Verify audible playback separately with an active subscription.
+
+The patch reads the device’s history playlist, including repeat plays and
+tracks outside the library. It checks album genres and can request recent
+tracks from Apple to fill gaps. If neither source returns tracks, it uses
+library tracks with a play count or last-played date. Genre percentages
+use plays with a known genre. Recent plays get extra weight when selecting
+artists and genres for recommendations.
+
+Apple catalog matches are cached in the app's cache directory by storefront
+and search. Artist and album matches expire after seven days and genre charts
+after one day. The cache holds up to 96 successful searches. A failed or
+empty search can be retried. Each mix filters the cached songs against the
+listening profile. Private preferences store the mix counter, song IDs and
+artist/title hashes from the last two lists, and the latest 256 ratings
+per storefront. Ratings include the song ID, artist, title and genre.
+No audio, history playlist or Discogs credentials are cached.
+
+The patch sends up to two artist names to MusicBrainz and looks up band
+members, collaborators and shared tags. It queries Apple for genre charts,
+artists and releases in the Apple storefront region, falling back to the
+device region. Only streamable catalog matches are shown. The patch skips
+known plays and duplicate artist/title pairs and limits each artist to two
+songs. Search terms can include artists from liked songs. The patch does
+not send the history playlist, play counts or ratings to these services.
+
+For release credits, choose **Connect Discogs** and enter a personal access
+token from [Discogs developer settings](https://www.discogs.com/settings/developers).
+The token stays in memory until you disconnect or close the page. Only
+requests to the Discogs API carry it. When MusicBrainz links the artist to
+Discogs, the patch checks up to 100 recent releases for credits on other
+artists’ records. Tap the attribution below a match to open its source.
+
+This application uses Discogs’ API but is not affiliated with, sponsored or
+endorsed by Discogs. ‘Discogs’ is a trademark of Zink Media, LLC.
+See the [Discogs API Terms of Use](https://support.discogs.com/hc/en-us/articles/360009334593-API-Terms-of-Use).
+
 ### Library metadata repair
 
 `Repair Japanese library metadata` is a separate Apple Music patch.

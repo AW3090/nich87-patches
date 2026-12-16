@@ -371,7 +371,7 @@ public final class UnavailableCatalog {
         return fallbackHls;
     }
 
-    private byte[] ampGet(String operation, String url) throws IOException {
+    byte[] ampGet(String operation, String url) throws IOException {
         validateAmpUrl(url);
         ensureAuthTokens(false);
         boolean refreshedToken = false;

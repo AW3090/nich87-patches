@@ -1035,7 +1035,7 @@ final class UnavailableRepairPage {
         }
     }
 
-    private static Bitmap downloadBitmap(String urlString) {
+    static Bitmap downloadBitmap(String urlString) {
         HttpsURLConnection connection = null;
         try {
             connection = (HttpsURLConnection) new URL(urlString).openConnection();
