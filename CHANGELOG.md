@@ -1,3 +1,9 @@
+## [1.13.0-dev.23](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.22...v1.13.0-dev.23) (2026-12-17)
+
+### 🐛 Bug Fixes
+
+* Keep Liquid Glass on Apple Music shortcuts during player transitions ([48dbcb5](https://github.com/Nich87/nich87-patches/commit/48dbcb5f598cca9b1ed3793f116859d7e12ef2bd)), closes [#53](https://github.com/Nich87/nich87-patches/issues/53)
+
 ## [1.13.0-dev.22](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.21...v1.13.0-dev.22) (2026-12-16)
 
 ### ✨ New Features

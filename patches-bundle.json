@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-16T23:25:57",
-  "description": "## [1.13.0-dev.22](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.21...v1.13.0-dev.22) (2026-12-16)\n\n### ✨ New Features\n\n* Support Apple Music 7.1.0 (1635) ([96c3dea](https://github.com/Nich87/nich87-patches/commit/96c3dea4eb825215df6f71cf52fa442b2923d598))",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.13.0-dev.22/patches-1.13.0-dev.22.mpp",
+  "created_at": "2026-12-17T06:42:43",
+  "description": "## [1.13.0-dev.23](https://github.com/Nich87/nich87-patches/compare/v1.13.0-dev.22...v1.13.0-dev.23) (2026-12-17)\n\n### 🐛 Bug Fixes\n\n* Keep Liquid Glass on Apple Music shortcuts during player transitions ([48dbcb5](https://github.com/Nich87/nich87-patches/commit/48dbcb5f598cca9b1ed3793f116859d7e12ef2bd)), closes [#53](https://github.com/Nich87/nich87-patches/issues/53)",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.13.0-dev.23/patches-1.13.0-dev.23.mpp",
   "signature_download_url": "",
-  "version": "1.13.0-dev.22"
+  "version": "1.13.0-dev.23"
 }
