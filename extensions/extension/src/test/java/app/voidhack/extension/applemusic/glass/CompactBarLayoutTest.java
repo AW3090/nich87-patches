@@ -36,6 +36,17 @@ public class CompactBarLayoutTest {
         assertEquals(0f, GlassPlayerMorph.grabberAlpha(0.2f), 0f);
     }
 
+    @Test public void visibleShortcutsTakeOverGlassUntilTheMiniPlayerReturns() {
+        CompactBarLayout row = new CompactBarLayout(974, 126, 37, 18, true);
+        row.update(1f, 166);
+        GlassPlayerMorph sheet = new GlassPlayerMorph();
+        for (float slide : new float[]{0f, 0.001f, 0.15f, 0.35f, 0.1f, 0.6f, 1f, 0.35f, 0.001f, 0f}) {
+            sheet.update(slide, true, 234, 0, 846, 126, 1080, 2400);
+            int glassLayers = (sheet.miniAlpha > 0 ? 1 : 0) + (row.drawsSideGlass(slide) ? 1 : 0);
+            assertEquals("slide " + slide, row.sideAlpha(slide) > 0f ? 1 : 0, glassLayers);
+        }
+    }
+
     @Test public void liveNavigationRefreshesThroughoutTheFadeButNotAtRest() {
         CompactBarLayout row = new CompactBarLayout(1100, 120, 35, 18, true);
         for (float progress : new float[]{0f, 0.3f, 0.55f, 1f, 0.75f, 0.3f, 0.15f, 0.04f, 0f}) {

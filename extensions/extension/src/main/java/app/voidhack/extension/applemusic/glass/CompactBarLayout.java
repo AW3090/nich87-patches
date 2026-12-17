@@ -51,6 +51,10 @@ final class CompactBarLayout {
         return buttonAlpha * (1f - GlassPlayerMorph.smoothStep(overlap));
     }
 
+    boolean drawsSideGlass(float slide) {
+        return slide > 0f && sideAlpha(slide) > 0f;
+    }
+
     boolean animating() { return lastProgress < 1f; }
 
     boolean needsNavigationRedraw(boolean liveGlass) {

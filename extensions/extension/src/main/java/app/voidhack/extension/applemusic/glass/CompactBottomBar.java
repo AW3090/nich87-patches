@@ -21,6 +21,7 @@ public final class CompactBottomBar {
     private View miniBlur;
     private final ImageButton leftButton;
     private final ImageButton searchButton;
+    private View buttonTarget;
     private final Rect miniBounds = new Rect();
     private final Rect blurBounds = new Rect();
     private final Rect parentBounds = new Rect();
@@ -75,7 +76,7 @@ public final class CompactBottomBar {
         return button;
     }
 
-    private boolean configure(ImageButton button, View item, ColorStateList tint, boolean sharedGlass) {
+    private boolean configure(ImageButton button, View item, ColorStateList tint) {
         if (!(LiquidGlass.find(item, "navigation_bar_item_icon_view") instanceof ImageView icon)
                 || icon.getDrawable() == null || icon.getDrawable().getConstantState() == null) return false;
         Drawable image = icon.getDrawable().getConstantState().newDrawable(root.getResources()).mutate();
@@ -87,11 +88,18 @@ public final class CompactBottomBar {
                 : item.getContentDescription());
         button.setStateDescription(item.isSelected() ? item.getContentDescription() : null);
         if (navigation.getBackground() instanceof GlassDrawable material) {
-            GlassDrawable fallback = new GlassDrawable(button, null);
-            fallback.dark = material.dark;
-            // The mini-player draws both circles until the sheet takes over its glass.
-            if (sharedGlass) fallback.setAlpha(0);
-            button.setBackground(fallback);
+            GlassDrawable circle;
+            if (button.getBackground() instanceof GlassDrawable cached) {
+                circle = cached;
+            } else {
+                circle = new GlassDrawable(button,
+                        buttonTarget == null ? null : LiquidGlass.backdrop(buttonTarget, button));
+                // An alpha layer bounded by the button would clip the glass shadow.
+                if (circle.backdrop != null) button.forceHasOverlappingRendering(false);
+                button.setBackground(circle);
+            }
+            circle.dark = material.dark;
+            circle.setAlpha(buttonTarget == null ? 255 : 0);
         } else {
             int drawable = root.getResources().getIdentifier("bg_apple_material", "drawable", root.getContext().getPackageName());
             if (drawable != 0) button.setBackgroundResource(drawable);
@@ -128,9 +136,9 @@ public final class CompactBottomBar {
         button.setImageTintList(tint);
         if (button.getBackground() == null) return;
         boolean dark = Color.luminance(tint.getDefaultColor()) > 0.5f;
-        if (button.getBackground() instanceof GlassDrawable fallback) {
-            fallback.dark = dark;
-            fallback.invalidateSelf();
+        if (button.getBackground() instanceof GlassDrawable circle) {
+            circle.dark = dark;
+            circle.invalidateSelf();
         } else {
             String color = dark ? "apple_material_background_dark" : "apple_material_background_light";
             int id = button.getResources().getIdentifier(color, "color", button.getContext().getPackageName());
@@ -143,8 +151,14 @@ public final class CompactBottomBar {
         ColorStateList tint = iconTint();
         LiquidGlass.Backdrop backdrop = content.getBackground() instanceof GlassDrawable material
                 ? material.backdrop : null;
-        if (!configure(leftButton, left, tint, backdrop != null)) return false;
-        boolean showSearch = search != null && configure(searchButton, search, tint, backdrop != null);
+        // Keep each button's crop across minimize/restore cycles on the same live source.
+        View target = backdrop == null ? null : LiquidGlass.find(root, "blur_target");
+        if (buttonTarget != target) {
+            release();
+            buttonTarget = target;
+        }
+        if (!configure(leftButton, left, tint)) return false;
+        boolean showSearch = search != null && configure(searchButton, search, tint);
         int spare = content.getWidth() - (size + gap) * (showSearch ? 2 : 1) - dp(112);
         if (spare < 0) return false;
         tabLabel = GlassController.visibleLabel(left);
@@ -232,8 +246,11 @@ public final class CompactBottomBar {
 
     private void fadeButton(ImageButton button) {
         float alpha = frame.sideAlpha(slide);
-        if (glass != null && button.getBackground() instanceof GlassDrawable fallback) {
-            fallback.setAlpha(slide > 0f ? 255 : 0);
+        if (glass != null && button.getBackground() instanceof GlassDrawable circle) {
+            // The mini-player draws both circles in its single pass until the sheet takes over.
+            boolean draw = frame.drawsSideGlass(slide);
+            circle.setAlpha(draw ? 255 : 0);
+            if (draw && circle.backdrop != null && alpha < 1f) button.invalidate();
         }
         button.setAlpha(alpha);
         button.setVisibility(alpha > 0f ? View.VISIBLE : View.INVISIBLE);
@@ -338,9 +355,14 @@ public final class CompactBottomBar {
     public void release() {
         release(leftButton);
         release(searchButton);
+        buttonTarget = null;
     }
 
     private static void release(ImageButton button) {
+        if (button.getBackground() instanceof GlassDrawable circle && circle.backdrop != null) {
+            circle.backdrop.release();
+            button.forceHasOverlappingRendering(true);
+        }
         button.setBackground(null);
         button.setImageDrawable(null);
     }
