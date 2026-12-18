@@ -501,6 +501,7 @@ public final class SingPlayback {
                                 mix, mixZeroSinceElapsedMs, SystemClock.elapsedRealtime())) {
                     return;
                 }
+                model.refreshThreadMode();
                 long startMs = SystemClock.elapsedRealtime();
                 float[] vocals = obtainBuffer();
                 if (channels == STEREO_CHANNELS) {
@@ -512,9 +513,10 @@ public final class SingPlayback {
                 }
                 // Publish vocals with volatile store so an early-promoted window smoothly ramps in.
                 window.vocals = vocals;
+                long elapsedMs = SystemClock.elapsedRealtime() - startMs;
+                model.recordWindowTime(elapsedMs);
                 if (!loggedFirstWindow) {
                     loggedFirstWindow = true;
-                    long elapsedMs = SystemClock.elapsedRealtime() - startMs;
                     String detail = channels > STEREO_CHANNELS
                             ? channels + "ch (audible=" + lastAudibleChannelCount + "), rate=" + sampleRate + " Hz"
                             : channels + "ch, rate=" + sampleRate + " Hz";

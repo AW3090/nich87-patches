@@ -4,7 +4,7 @@
 
 - JDK 21 for Gradle, matching the upstream release workflow.
 - Android SDK Platform 36, Android SDK Build Tools 36.0.0, and an Android NDK
-  installation (for compiling `libvoidhack_usb_audio.so`). The Morphe extension
+  installation (for compiling `libvoidhack_usb_audio.so` and `libvoidhack_sing_fft.so`). The Morphe extension
   plugin currently selects `compileSdk = 36`.
 - Git, GitHub CLI, and a GitHub account with access to GitHub Packages.
 - Optional: Android Studio or IntelliJ IDEA with Kotlin support, jadx,
@@ -328,15 +328,44 @@ bypassed when the device provides a platform `MediaCodec` decoder so decoded
 PCM flows through `SingAudioProcessor`; multichannel streams run one MDX-Net
 pass on the stereo downmix and apply per-bin Wiener masks to all audible
 non-LFE channels (skipping silent channels) to preserve spatial placement and
-subwoofer bass without extra neural inference passes. On first model preparation, calibration prefers GPU-free low-load CPU
-(2 threads at `nice +6`, escalating to 4 threads if needed) whenever CPU
-inference comfortably meets real-time, avoiding shared mobile GPU contention
-with `SurfaceFlinger` and system UI rendering. Only when CPU alone exceeds the
-real-time budget does Android 10+ probe hardware accelerators (NNAPI FP16 with
-CPU disabled, then WebGPU over Vulkan batched with `maxNumPendingDispatches=16`
-and capped at 1.2 s) against the CPU reference output, caching the verified
-backend per OS build, blocking accelerators that fail or crash natively, and
-falling back to CPU at runtime on failure. Memory pattern allocation is disabled
+subwoofer bass without extra neural inference passes.
+
+Under Nich87 Patches → Audio → Vocal separation CPU threads, Automatic
+uses the calibration below by default. Adaptive starts from the cached CPU
+choice or two threads and adjusts between one and four workers. Two windows
+over 2.6 s or one at least 3.9 s add a worker. Six consecutive windows whose
+estimated time with one fewer worker stays within 2 s remove one. Fixed
+modes request one to four workers, capped by the available processors.
+Android schedules the workers on physical cores. Changes apply before the
+next active inference window and preserve the automatic calibration cache.
+Switching back to Automatic without a cached result runs calibration once.
+
+On devices with at least four cores, calibration starts with two CPU threads
+at `nice +6`. A probe that takes more than 2.6 s and at most 3.9 s runs once
+more in the same session to account for cold-start costs. If two threads
+remain in that range, calibration tries three before escalating to four.
+Slower two-thread results go straight to four. The smallest pool that meets
+the 2.6 s budget leaves time for audio processing within the 4.92 s stride.
+If two threads meet that budget, calibration also tries a single thread.
+It accepts this option only when it produces exactly the same calibration
+output, uses less CPU time and stays within budget. During playback, two
+consecutive windows over 2.6 s or one window of at least 3.9 s restore the
+two-thread session. This includes time spent on resampling and surround
+processing. The choice is cached across launches. Calibration rechecks
+older CPU selections once and retains the list of blocked accelerators.
+
+On arm64, `libvoidhack_sing_fft.so` runs the radix-2 stages of the forward
+and inverse FFTs. The kernel uses the Java sine and cosine coefficients and
+disables floating-point contraction to preserve rounding. The Java FFT
+remains available if the native library cannot load.
+
+To avoid GPU contention with `SurfaceFlinger` and system UI rendering,
+Android 10+ probes hardware accelerators only if CPU inference exceeds the
+budget. It compares NNAPI FP16 with CPU disabled, then WebGPU over Vulkan
+with `maxNumPendingDispatches=16` and a 1.2 s cap, against the CPU reference
+output. It caches the verified backend per OS build, blocks accelerators
+that fail or crash natively, and falls back to CPU on runtime failure.
+Memory pattern allocation is disabled
 to avoid duplicate large buffers while keeping the CPU/NNAPI arena warm during
 playback to prevent per-window page-fault stalls. Playback paces output frames
 against decoded input to preserve lookahead pipelining across 1024/1536-frame

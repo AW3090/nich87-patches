@@ -23,6 +23,44 @@ public final class SingBackendPolicyTest {
     }
 
     @Test
+    public void threadModesKeepTheAutomaticPickIndependentOfManualOverrides() {
+        assertEquals(0, SingBackendPolicy.threadMode(-2));
+        assertEquals(0, SingBackendPolicy.threadMode(5));
+        assertNull(SingBackendPolicy.initialBackend(0, null, 8));
+        assertEquals(Backend.NNAPI_NPU, SingBackendPolicy.initialBackend(0, Backend.NNAPI_NPU, 8));
+        assertEquals(Backend.CPU_LOW_LOAD, SingBackendPolicy.initialBackend(-1, Backend.WEBGPU_GPU, 8));
+        assertEquals(Backend.CPU_LOW_LOAD, SingBackendPolicy.initialBackend(-1, null, 8));
+        assertEquals(Backend.CPU_SINGLE, SingBackendPolicy.initialBackend(-1, Backend.CPU_SINGLE, 8));
+        for (int mode = 1; mode <= 4; mode++) {
+            assertEquals(mode, SingBackendPolicy.threadMode(mode));
+            assertEquals(mode, SingBackendPolicy.initialBackend(mode, Backend.NNAPI_NPU, 8).cpuThreads(8));
+        }
+        assertEquals(Backend.CPU_LOW_LOAD, SingBackendPolicy.initialBackend(4, null, 2));
+    }
+
+    @Test
+    public void adaptiveRaisesOneStepForSustainedOrSevereDelaysAndRespectsLimits() {
+        SingBackendPolicy.AdaptiveThreads adaptive = new SingBackendPolicy.AdaptiveThreads();
+        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 2800));
+        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 2500));
+        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 2800));
+        assertEquals(Backend.CPU_BALANCED, adaptive.next(Backend.CPU_LOW_LOAD, 8, 2800));
+        assertEquals(Backend.CPU_FAST, adaptive.next(Backend.CPU_BALANCED, 8, 3900));
+        assertEquals(Backend.CPU_FAST, adaptive.next(Backend.CPU_FAST, 8, 5000));
+        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 2, 5000));
+    }
+
+    @Test
+    public void adaptiveReducesOnlyAfterSustainedHeadroom() {
+        SingBackendPolicy.AdaptiveThreads adaptive = new SingBackendPolicy.AdaptiveThreads();
+        for (int i = 0; i < 5; i++) assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 900));
+        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 1001));
+        for (int i = 0; i < 5; i++) assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 900));
+        assertEquals(Backend.CPU_SINGLE, adaptive.next(Backend.CPU_LOW_LOAD, 8, 1000));
+        for (int i = 0; i < 8; i++) assertEquals(Backend.CPU_SINGLE, adaptive.next(Backend.CPU_SINGLE, 8, 400));
+    }
+
+    @Test
     public void prefersGpuFreeCpuWhenCpuAlreadyMeetsRealtimeBudget() {
         ProbeResult cpuLow = ProbeResult.success(Backend.CPU_LOW_LOAD, 80, 1500, 1400, 2700, cleanFidelity());
         ProbeResult npu = ProbeResult.success(Backend.NNAPI_NPU, 350, 700, 420, 380, cleanFidelity());
@@ -109,11 +147,99 @@ public final class SingBackendPolicyTest {
     }
 
     @Test
-    public void fallsBackToFastCpuWhenLowLoadCpuExceedsSmoothBudget() {
+    public void fallsBackToFastCpuWhenLowLoadCpuExceedsRealtimeBudget() {
         ProbeResult cpuLow = ProbeResult.success(Backend.CPU_LOW_LOAD, 90, 2900, 2650, 5100, cleanFidelity());
         ProbeResult cpuFast = ProbeResult.success(Backend.CPU_FAST, 90, 1700, 1550, 5600, cleanFidelity());
 
         assertEquals(Backend.CPU_FAST, SingBackendPolicy.chooseWinner(Arrays.asList(cpuLow, cpuFast)));
+    }
+
+    @Test
+    public void singleThreadRequiresHeadroomAndLowerCpuCost() {
+        ProbeResult two = ProbeResult.success(Backend.CPU_LOW_LOAD, 80, 1900, 1900, 3100, cleanFidelity());
+        ProbeResult single = ProbeResult.success(Backend.CPU_SINGLE, 80, 2700, 2500, 2400, cleanFidelity());
+        assertTrue(SingBackendPolicy.preferSingleCpu(two, single));
+        assertEquals(Backend.CPU_SINGLE, SingBackendPolicy.chooseWinner(Arrays.asList(two, single)));
+        assertEquals(1, Backend.CPU_SINGLE.cpuThreads(8));
+        assertFalse(SingBackendPolicy.shouldTrySingleCpu(ProbeResult.success(
+                Backend.CPU_LOW_LOAD, 80, 2700, 2700, 4500, cleanFidelity())));
+        assertFalse(SingBackendPolicy.preferSingleCpu(two, ProbeResult.success(
+                Backend.CPU_SINGLE, 80, 2900, 2601, 2450, cleanFidelity())));
+        assertFalse(SingBackendPolicy.preferSingleCpu(two, ProbeResult.success(
+                Backend.CPU_SINGLE, 80, 2400, 2400, 3100, cleanFidelity())));
+        assertFalse(SingBackendPolicy.preferSingleCpu(two,
+                ProbeResult.failure(Backend.CPU_SINGLE, "output mismatch")));
+    }
+
+    @Test
+    public void restoresTwoThreadsOnSustainedSlowdownOrOneVerySlowWindow() {
+        SingBackendPolicy.SlowWindowGuard guard = new SingBackendPolicy.SlowWindowGuard();
+        assertFalse(guard.shouldIncreaseThreads(2700));
+        assertFalse(guard.shouldIncreaseThreads(2600));
+        assertFalse(guard.shouldIncreaseThreads(2800));
+        assertTrue(guard.shouldIncreaseThreads(2700));
+        assertTrue(new SingBackendPolicy.SlowWindowGuard().shouldIncreaseThreads(3900));
+    }
+
+    @Test
+    public void upgradesTwoThreadCacheOnceAndRemembersRuntimeFallback() {
+        CacheState state = CacheState.fresh("device");
+        state.selected = Backend.CPU_LOW_LOAD;
+        state.block(Backend.NNAPI_NPU);
+        Properties legacy = state.toProperties();
+        legacy.setProperty("cpuPolicy", "1");
+        CacheState migrated = CacheState.load(legacy, "device");
+        assertNull(migrated.selected);
+        assertTrue(migrated.isBlocked(Backend.NNAPI_NPU));
+        migrated.selected = Backend.CPU_SINGLE;
+        assertEquals(Backend.CPU_SINGLE, CacheState.load(migrated.toProperties(), "device").selected);
+        migrated.selected = Backend.CPU_LOW_LOAD;
+        assertEquals(Backend.CPU_LOW_LOAD, CacheState.load(migrated.toProperties(), "device").selected);
+    }
+
+    @Test
+    public void prefersSmallestPoolWithinBudgetEvenWhenColdStartWasSlow() {
+        ProbeResult two = ProbeResult.success(Backend.CPU_LOW_LOAD, 80, 3100, 2600, 4700, cleanFidelity());
+        ProbeResult three = ProbeResult.success(Backend.CPU_BALANCED, 80, 2400, 2100, 5300, cleanFidelity());
+        ProbeResult four = ProbeResult.success(Backend.CPU_FAST, 80, 1800, 1400, 5100, cleanFidelity());
+        assertEquals(Backend.CPU_LOW_LOAD, SingBackendPolicy.chooseWinner(Arrays.asList(four, three, two)));
+        assertFalse(SingBackendPolicy.shouldTryBalancedCpu(two, 8));
+
+        ProbeResult slow = ProbeResult.success(Backend.CPU_LOW_LOAD, 80, 3500, 3000, 5500, cleanFidelity());
+        assertTrue(SingBackendPolicy.shouldTryBalancedCpu(slow, 8));
+        assertFalse(SingBackendPolicy.shouldTryBalancedCpu(slow, 3));
+        assertEquals(Backend.CPU_BALANCED, SingBackendPolicy.chooseWinner(Arrays.asList(four, slow, three)));
+        assertEquals(Backend.CPU_FAST, SingBackendPolicy.chooseWinner(Arrays.asList(slow, four,
+                ProbeResult.failure(Backend.CPU_BALANCED, "invalid output"))));
+    }
+
+    @Test
+    public void avoidsExtraProbesOutsideTheBorderlineRangeAndRespectsCoreCount() {
+        assertFalse(SingBackendPolicy.isNearCpuBudget(2600));
+        assertTrue(SingBackendPolicy.isNearCpuBudget(2601));
+        assertTrue(SingBackendPolicy.isNearCpuBudget(3900));
+        assertFalse(SingBackendPolicy.isNearCpuBudget(3901));
+        assertEquals(2, Backend.CPU_LOW_LOAD.cpuThreads(8));
+        assertEquals(3, Backend.CPU_BALANCED.cpuThreads(8));
+        assertEquals(4, Backend.CPU_FAST.cpuThreads(8));
+        assertEquals(2, Backend.CPU_FAST.cpuThreads(2));
+        assertEquals(Backend.CPU_FAST, SingBackendPolicy.defaultCpuFallback(3));
+    }
+
+    @Test
+    public void recalibratesLegacyFastCpuOnceWithoutRetryingCrashedHardware() {
+        CacheState state = CacheState.fresh("device");
+        state.selected = Backend.CPU_FAST;
+        state.block(Backend.WEBGPU_GPU);
+        Properties old = state.toProperties();
+        old.remove("cpuPolicy");
+        CacheState migrated = CacheState.load(old, "device");
+        assertNull(migrated.selected);
+        assertTrue(migrated.isBlocked(Backend.WEBGPU_GPU));
+        for (Backend backend : Arrays.asList(Backend.CPU_FAST, Backend.CPU_BALANCED)) {
+            migrated.selected = backend;
+            assertEquals(backend, CacheState.load(migrated.toProperties(), "device").selected);
+        }
     }
 
     @Test
@@ -218,6 +344,7 @@ public final class SingBackendPolicyTest {
         assertSteadyStateZeroDeadlineMisses(48_000, 1536, 1, 1_500L, 0);
         // Stereo 44.1 kHz AAC (1024-frame chunks, ~0.6s compute per 4.92s window).
         assertSteadyStateZeroDeadlineMisses(44_100, 1024, 2, 600L, 0);
+        assertSteadyStateZeroDeadlineMisses(48_000, 1024, 2, 2_600L, 1);
         // Slower device (2.4s compute per 4.92s window) with 12ch Atmos still stabilizes with zero misses.
         assertSteadyStateZeroDeadlineMisses(48_000, 1536, 1, 2_400L, 1);
     }

@@ -118,9 +118,10 @@ val vocalSeparationPatch = bytecodePatch(
             ),
         ),
     )
-    dependsOn(singStrings, singRuntimeResources)
+    dependsOn(singStrings, singRuntimeResources, appleMusicSettingsPatch)
 
     execute {
+        enableSettingsEntry("sing")
         mutableClassDefBy(SING_PROCESSOR).bindSingProcessor()
 
         val createProcessors = PlaybackProcessors.method

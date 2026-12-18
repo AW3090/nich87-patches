@@ -42,6 +42,7 @@ public final class PatchSettings {
     static boolean minimizeBottomBar() { return false; }
     static boolean immersive() { return false; }
     static boolean lyrics() { return false; }
+    static boolean sing() { return false; }
     static boolean libraryTools() { return false; }
     static boolean metadataRepair() { return false; }
     static boolean unavailableRepair() { return false; }
@@ -62,7 +63,7 @@ public final class PatchSettings {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return items;
         try {
             String lyricsTitle = lyrics() ? LrclibController.settingsTitle(activity) : null;
-            if (!hasAppearance(activity) && lyricsTitle == null && !BinauralSettings.available()
+            if (!hasAppearance(activity) && lyricsTitle == null && !hasAudio()
                     && !hasLibrary() && !discord()) return items;
 
             Object action = MusicReflection.action(() -> {
@@ -100,6 +101,10 @@ public final class PatchSettings {
         return Build.VERSION.SDK_INT >= 33 && liquidGlass();
     }
 
+    private static boolean hasAudio() {
+        return BinauralSettings.available() || sing();
+    }
+
     private static boolean hasLibrary() {
         return libraryTools() || metadataRepair() || unavailableRepair();
     }
@@ -121,8 +126,12 @@ public final class PatchSettings {
             if (lyricsTitle != null) {
                 entry(section("lyrics"), lyricsTitle, () -> LrclibController.openSettings(activity));
             }
-            if (BinauralSettings.available()) {
-                entry(section("audio"), BinauralSettings.title(activity), () -> BinauralSettings.open(activity));
+            if (hasAudio()) {
+                LinearLayout audio = section("audio");
+                if (BinauralSettings.available()) {
+                    entry(audio, BinauralSettings.title(activity), () -> BinauralSettings.open(activity));
+                }
+                if (sing()) entry(audio, SingSettings.title(activity), () -> SingSettings.open(activity));
             }
             if (hasLibrary()) {
                 LinearLayout library = section("library");

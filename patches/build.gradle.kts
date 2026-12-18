@@ -55,10 +55,18 @@ val kuromojiNoticeResources = tasks.register<Sync>("kuromojiNoticeResources") {
 }
 sourceSets["main"].resources.srcDir(kuromojiNoticeResources)
 
-val compileUsbAudioNative = tasks.register("compileUsbAudioNative") {
-    val sourceFile = layout.projectDirectory.file("src/main/native/usb-audio/voidhack_usb_audio.c")
-    val outputRoot = layout.buildDirectory.dir("generated/usbAudioNative")
+fun registerAudioNative(
+    taskStem: String,
+    directory: String,
+    library: String,
+    arm64Only: Boolean = false,
+    flags: List<String> = listOf("-O2"),
+) = tasks.register("compile${taskStem}Native") {
+    val sourceFile = layout.projectDirectory.file("src/main/native/$directory/$library.c")
+    val outputRoot = layout.buildDirectory.dir("generated/${taskStem.replaceFirstChar { it.lowercase() }}Native")
     inputs.file(sourceFile)
+    inputs.property("arm64Only", arm64Only)
+    inputs.property("compilerFlags", flags)
     outputs.dir(outputRoot)
 
     doLast {
@@ -114,16 +122,17 @@ val compileUsbAudioNative = tasks.register("compileUsbAudioNative") {
 
         val srcPath = sourceFile.asFile.absolutePath
         for ((abi, compilerBase) in abis) {
+            if (arm64Only && abi != "arm64-v8a") continue
             val compiler = File(binDir, compilerBase + exeSuffix)
             check(compiler.isFile) { "Missing NDK compiler ${compiler.absolutePath}" }
-            val outDir = outputRoot.get().file("applemusic/usb-audio/jni/$abi").asFile
+            val outDir = outputRoot.get().file("applemusic/$directory/jni/$abi").asFile
             outDir.mkdirs()
-            val outSo = File(outDir, "libvoidhack_usb_audio.so")
+            val outSo = File(outDir, "lib${library}.so")
 
             val cmd = listOf(
                 compiler.absolutePath,
                 "-std=c11",
-                "-O2",
+                *flags.toTypedArray(),
                 "-Wall",
                 "-Wextra",
                 "-shared",
@@ -143,7 +152,7 @@ val compileUsbAudioNative = tasks.register("compileUsbAudioNative") {
             val log = proc.inputStream.bufferedReader().readText()
             val exit = proc.waitFor()
             if (exit != 0) {
-                error("Failed to compile libvoidhack_usb_audio.so for $abi (exit $exit):\n$log")
+                error("Failed to compile lib${library}.so for $abi (exit $exit):\n$log")
             }
             if (stripExe.isFile) {
                 val stripProc = ProcessBuilder(stripExe.absolutePath, "--strip-unneeded", outSo.absolutePath)
@@ -155,7 +164,15 @@ val compileUsbAudioNative = tasks.register("compileUsbAudioNative") {
         }
     }
 }
-sourceSets["main"].resources.srcDir(compileUsbAudioNative)
+
+sourceSets["main"].resources.srcDir(registerAudioNative("UsbAudio", "usb-audio", "voidhack_usb_audio"))
+sourceSets["main"].resources.srcDir(
+    registerAudioNative(
+        "SingFft", "sing-runtime", "voidhack_sing_fft",
+        arm64Only = true,
+        flags = listOf("-O3", "-ffp-contract=off"),
+    ),
+)
 
 sourceSets["test"].java.srcDir(project(":extensions:extension").file("src/test/java"))
 tasks.named<JavaCompile>("compileTestJava") {
