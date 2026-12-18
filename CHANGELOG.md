@@ -1,3 +1,9 @@
+## [1.13.1-dev.1](https://github.com/Nich87/nich87-patches/compare/v1.13.0...v1.13.1-dev.1) (2026-12-18)
+
+### 🐛 Bug Fixes
+
+* Prevent Apple Music Liquid Glass flicker over animated artwork ([603a149](https://github.com/Nich87/nich87-patches/commit/603a1499d35bbb789511af009874ec3c1bdb0036)), closes [#57](https://github.com/Nich87/nich87-patches/issues/57)
+
 ## [1.13.0](https://github.com/Nich87/nich87-patches/compare/v1.12.0...v1.13.0) (2026-12-17)
 
 ### ✨ New Features
