@@ -83,6 +83,12 @@ final class GlassBackdrop implements LiquidGlass.Backdrop {
         indicatorPortal.setProjectionReceiver(true);
     }
 
+    @Override public void refreshIfDirty() {
+        if (target.isDirty() && navigation.getAlpha() > 0f && navigation.isShown()) {
+            pyramid.refreshCapture();
+        }
+    }
+
     @Override public void setCompactRow(CompactBarLayout frame) {
         compact = frame;
         navigation.invalidate();

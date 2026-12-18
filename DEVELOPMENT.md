@@ -363,6 +363,15 @@ downsample pass therefore offsets its output tile inside the capture and moves
 the capture back by the same amount. This keeps the atlas coordinates fixed
 while refreshing the first affected half-resolution column and the top row of
 the adjacent mip stack when a child scrolls inside a stationary source.
+
+Animated artwork can dirty just one card while both bottom bars stay still.
+On a dirty backdrop frame, the visible bars re-record their existing capture
+before drawing. This refreshes all sampled tiles without rebuilding the filter
+chain or scheduling another frame. To check this, pause a song and scroll
+Home until the animated New Music card sits behind both bars. Stop scrolling
+and watch a full loop. The glass should follow the artwork across the width
+of the card, with no vertical seam, flashes or frozen text from earlier frames.
+
 In compact mode only solid off-target gutters
 are cropped; the sampling grid and edge padding stay fixed. During a row
 animation eight alpha texels below the tiles carry four little-endian 16-bit

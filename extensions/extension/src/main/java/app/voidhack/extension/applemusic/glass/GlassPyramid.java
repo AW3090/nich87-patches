@@ -60,13 +60,22 @@ final class GlassPyramid {
             downsample.setFloatUniform("crop", (float) layout.trim, (float) layout.inputHeight);
             capture.setRenderEffect(RenderEffect.createRuntimeShaderEffect(downsample, "scene"));
         }
-        RecordingCanvas canvas = capture.beginRecording();
-        canvas.drawColor(color);
-        canvas.translate(x - layout.trim, y);
-        canvas.drawRenderNode(source);
-        capture.endRecording();
+        recordCapture();
         if (resize) recordLevels(atlas);
         return resize;
+    }
+
+    void refreshCapture() {
+        // A child's dirty rectangle cannot describe all the atlas tiles sampled by the glass.
+        if (capture.hasDisplayList()) recordCapture();
+    }
+
+    private void recordCapture() {
+        RecordingCanvas canvas = capture.beginRecording();
+        canvas.drawColor(background);
+        canvas.translate(sourceX - layout.trim, sourceY);
+        canvas.drawRenderNode(source);
+        capture.endRecording();
     }
 
     private void recordGeometry(long geometry) {
