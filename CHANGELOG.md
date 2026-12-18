@@ -1,3 +1,9 @@
+## [1.14.0-dev.1](https://github.com/Nich87/nich87-patches/compare/v1.13.1-dev.1...v1.14.0-dev.1) (2026-12-18)
+
+### ✨ New Features
+
+* Optimize Apple Music vocal separation and add CPU thread controls ([58f8c9c](https://github.com/Nich87/nich87-patches/commit/58f8c9c53b6aed337b369ba7db32e3299f0635e3)), closes [#60](https://github.com/Nich87/nich87-patches/issues/60)
+
 ## [1.13.1-dev.1](https://github.com/Nich87/nich87-patches/compare/v1.13.0...v1.13.1-dev.1) (2026-12-18)
 
 ### 🐛 Bug Fixes
