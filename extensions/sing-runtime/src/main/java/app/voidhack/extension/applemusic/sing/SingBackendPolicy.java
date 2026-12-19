@@ -18,7 +18,12 @@ final class SingBackendPolicy {
     static final int ADAPTIVE = -1;
     static final int POLICY_VERSION = 3;
     static final long SMOOTH_WALL_BUDGET_MS = 2_000L;
-    static final long MAX_CPU_REALTIME_WALL_MS = 2_600L;
+    // A 4.92 s stride leaves room to trade some inference latency for fewer runnable
+    // workers. Reserve 300 ms for transforms and resampling beyond the model-only probe.
+    static final long MAX_CPU_REALTIME_WALL_MS = 2_900L;
+    static final long MAX_WINDOW_MS = 3_200L;
+    private static final long REDUCE_THREADS_BUDGET_MS = 2_600L;
+    static final long URGENT_WINDOW_MS = 3_900L;
     static final long MAX_NNAPI_WALL_MS = 2_400L;
     static final long MAX_WEBGPU_WALL_MS = 1_200L;
     static final long MAX_ACCELERATOR_WALL_MS = MAX_NNAPI_WALL_MS;
@@ -40,7 +45,7 @@ final class SingBackendPolicy {
 
     private static final String KEY_ENV = "env";
     private static final String KEY_CPU_POLICY = "cpuPolicy";
-    private static final String CPU_POLICY_VERSION = "2";
+    private static final String CPU_POLICY_VERSION = "3";
     private static final String KEY_SELECTED = "selected";
     private static final String KEY_PENDING = "pending";
     private static final String KEY_BLOCKED = "blocked";
@@ -234,8 +239,8 @@ final class SingBackendPolicy {
             Backend selected = Backend.fromId(properties.getProperty(KEY_SELECTED));
             // Reconsider older CPU picks without losing hardware crash markers.
             String cpuPolicy = properties.getProperty(KEY_CPU_POLICY);
-            if ((selected == Backend.CPU_FAST && cpuPolicy == null)
-                    || (selected == Backend.CPU_LOW_LOAD && !CPU_POLICY_VERSION.equals(cpuPolicy))) {
+            if (selected != null && !selected.isHardwareAccelerator() && selected != Backend.CPU_SINGLE
+                    && !CPU_POLICY_VERSION.equals(cpuPolicy)) {
                 selected = null;
             }
             Backend pending = Backend.fromId(properties.getProperty(KEY_PENDING));
@@ -451,10 +456,9 @@ final class SingBackendPolicy {
         return bestCpu == null || !bestCpu.succeeded() || bestCpu.wallMs > MAX_CPU_REALTIME_WALL_MS;
     }
 
-    // At ideal scaling a third worker could bring 3.9 s of two-thread work down to 2.6 s.
-    // Bound extra calibration work on devices far outside this range.
+    // Bound extra calibration work on devices already near the next audio deadline.
     static boolean isNearCpuBudget(long wallMs) {
-        return wallMs > MAX_CPU_REALTIME_WALL_MS && wallMs <= MAX_CPU_REALTIME_WALL_MS * 3 / 2;
+        return wallMs > MAX_CPU_REALTIME_WALL_MS && wallMs <= URGENT_WINDOW_MS;
     }
 
     static boolean shouldTrySingleCpu(ProbeResult baseline) {
@@ -465,7 +469,9 @@ final class SingBackendPolicy {
     static boolean preferSingleCpu(ProbeResult baseline, ProbeResult single) {
         return shouldTrySingleCpu(baseline) && single.succeeded()
                 && single.wallMs <= MAX_CPU_REALTIME_WALL_MS
-                && single.cpuMs < baseline.cpuMs;
+                // Process CPU time includes rendering and playback. One worker cannot
+                // consume more CPU time than the duration of the probe.
+                && Math.min(single.wallMs, single.cpuMs) < baseline.cpuMs;
     }
 
     static final class AdaptiveThreads {
@@ -476,7 +482,7 @@ final class SingBackendPolicy {
             int count = current.cpuThreads(cores);
             // Require six consecutive windows with enough headroom for one fewer worker.
             // A late window needs a much faster response, even after a recent reduction.
-            if (count > 1 && elapsedMs * count <= SMOOTH_WALL_BUDGET_MS * (count - 1)) {
+            if (count > 1 && elapsedMs * count <= REDUCE_THREADS_BUDGET_MS * (count - 1)) {
                 fastWindows++;
             } else {
                 fastWindows = 0;
@@ -497,11 +503,11 @@ final class SingBackendPolicy {
 
         boolean shouldIncreaseThreads(long elapsedMs) {
             // Include conversion and multichannel masking in the real playback budget.
-            if (elapsedMs <= MAX_CPU_REALTIME_WALL_MS) {
+            if (elapsedMs <= MAX_WINDOW_MS) {
                 slowWindows = 0;
                 return false;
             }
-            return ++slowWindows >= 2 || elapsedMs >= MAX_CPU_REALTIME_WALL_MS * 3 / 2;
+            return ++slowWindows >= 2 || elapsedMs >= URGENT_WINDOW_MS;
         }
     }
 

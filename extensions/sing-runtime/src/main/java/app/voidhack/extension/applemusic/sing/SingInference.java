@@ -77,8 +77,6 @@ final class SingInference implements AutoCloseable {
     private SharedPreferences preferences;
     private int threadMode;
     private SingBackendPolicy.AdaptiveThreads adaptive;
-    private SingBackendPolicy.SlowWindowGuard slowWindows = new SingBackendPolicy.SlowWindowGuard();
-    private boolean restoreAttempted;
 
     private SingInference(
             OrtEnvironment environment,
@@ -130,9 +128,10 @@ final class SingInference implements AutoCloseable {
 
     private void setMode(int mode) {
         threadMode = mode;
-        adaptive = mode == SingBackendPolicy.ADAPTIVE ? new SingBackendPolicy.AdaptiveThreads() : null;
-        slowWindows = new SingBackendPolicy.SlowWindowGuard();
-        restoreAttempted = false;
+        // A temporary slowdown must not permanently replace a verified single-thread pick.
+        adaptive = mode == SingBackendPolicy.ADAPTIVE
+                || (mode == SingBackendPolicy.AUTOMATIC && activeBackend == Backend.CPU_SINGLE)
+                ? new SingBackendPolicy.AdaptiveThreads() : null;
         Log.i(TAG, "Vocal separation thread mode=" + mode + ", backend=" + activeBackend.id());
     }
 
@@ -284,27 +283,17 @@ final class SingInference implements AutoCloseable {
     }
 
     synchronized void recordWindowTime(long elapsedMs) {
-        if (closed || threadMode > 0) return;
-        if (adaptive != null) {
-            Backend next = adaptive.next(activeBackend, availableProcessors, elapsedMs);
-            if (next != activeBackend) {
-                try {
-                    switchBackend(next);
-                } catch (IOException | OrtException | RuntimeException | LinkageError failure) {
-                    Log.w(TAG, "Could not adjust vocal separation CPU threads", failure);
-                }
-                adaptive = new SingBackendPolicy.AdaptiveThreads();
-            }
-            return;
-        }
-        if (activeBackend != Backend.CPU_SINGLE || restoreAttempted
-                || !slowWindows.shouldIncreaseThreads(elapsedMs)) return;
-        restoreAttempted = true;
+        if (closed || adaptive == null) return;
+        int limit = threadMode == SingBackendPolicy.AUTOMATIC ? Math.min(2, availableProcessors) : availableProcessors;
+        Backend next = adaptive.next(activeBackend, limit, elapsedMs);
+        if (next == activeBackend) return;
         try {
-            fallbackToCpu(false);
+            switchBackend(next);
+            adaptive = new SingBackendPolicy.AdaptiveThreads();
         } catch (IOException | OrtException | RuntimeException | LinkageError failure) {
-            // Keep the working session and use the saved two-thread pick on next open.
-            Log.w(TAG, "Could not restore two CPU threads during playback", failure);
+            // Keep the working session without attempting the same costly switch every window.
+            adaptive = null;
+            Log.w(TAG, "Could not adjust vocal separation CPU threads", failure);
         }
     }
 
@@ -312,6 +301,7 @@ final class SingInference implements AutoCloseable {
         if (activeBackend.isHardwareAccelerator()) cacheState.recordRuntimeFailure(activeBackend, immediateBlock);
         Backend fallback = SingBackendPolicy.defaultCpuFallback(availableProcessors);
         if (threadMode == SingBackendPolicy.AUTOMATIC) {
+            adaptive = null;
             cacheState.selected = fallback;
             saveCacheState(cacheFile, cacheState);
         }

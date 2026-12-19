@@ -41,10 +41,10 @@ public final class SingBackendPolicyTest {
     @Test
     public void adaptiveRaisesOneStepForSustainedOrSevereDelaysAndRespectsLimits() {
         SingBackendPolicy.AdaptiveThreads adaptive = new SingBackendPolicy.AdaptiveThreads();
-        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 2800));
+        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 3300));
         assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 2500));
-        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 2800));
-        assertEquals(Backend.CPU_BALANCED, adaptive.next(Backend.CPU_LOW_LOAD, 8, 2800));
+        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 3300));
+        assertEquals(Backend.CPU_BALANCED, adaptive.next(Backend.CPU_LOW_LOAD, 8, 3300));
         assertEquals(Backend.CPU_FAST, adaptive.next(Backend.CPU_BALANCED, 8, 3900));
         assertEquals(Backend.CPU_FAST, adaptive.next(Backend.CPU_FAST, 8, 5000));
         assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 2, 5000));
@@ -54,9 +54,9 @@ public final class SingBackendPolicyTest {
     public void adaptiveReducesOnlyAfterSustainedHeadroom() {
         SingBackendPolicy.AdaptiveThreads adaptive = new SingBackendPolicy.AdaptiveThreads();
         for (int i = 0; i < 5; i++) assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 900));
-        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 1001));
+        assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 1301));
         for (int i = 0; i < 5; i++) assertEquals(Backend.CPU_LOW_LOAD, adaptive.next(Backend.CPU_LOW_LOAD, 8, 900));
-        assertEquals(Backend.CPU_SINGLE, adaptive.next(Backend.CPU_LOW_LOAD, 8, 1000));
+        assertEquals(Backend.CPU_SINGLE, adaptive.next(Backend.CPU_LOW_LOAD, 8, 1300));
         for (int i = 0; i < 8; i++) assertEquals(Backend.CPU_SINGLE, adaptive.next(Backend.CPU_SINGLE, 8, 400));
     }
 
@@ -69,8 +69,8 @@ public final class SingBackendPolicyTest {
         assertFalse(SingBackendPolicy.shouldProbeHardwareAccelerators(cpuLow));
         assertEquals(Backend.CPU_LOW_LOAD, SingBackendPolicy.chooseWinner(Arrays.asList(cpuLow, npu, gpu)));
 
-        // Even when 2-thread CPU exceeds smooth budget, 4-thread CPU <= 2600ms still wins over shared GPU.
-        ProbeResult slowLow = ProbeResult.success(Backend.CPU_LOW_LOAD, 80, 2900, 2800, 5200, cleanFidelity());
+        // Even when 2-thread CPU exceeds the model budget, 4-thread CPU <= 2900ms still wins over shared GPU.
+        ProbeResult slowLow = ProbeResult.success(Backend.CPU_LOW_LOAD, 80, 3100, 3000, 5200, cleanFidelity());
         ProbeResult fastCpu = ProbeResult.success(Backend.CPU_FAST, 80, 2200, 2100, 7800, cleanFidelity());
         assertFalse(SingBackendPolicy.shouldProbeHardwareAccelerators(fastCpu));
         assertEquals(Backend.CPU_FAST, SingBackendPolicy.chooseWinner(Arrays.asList(slowLow, fastCpu, gpu)));
@@ -148,7 +148,7 @@ public final class SingBackendPolicyTest {
 
     @Test
     public void fallsBackToFastCpuWhenLowLoadCpuExceedsRealtimeBudget() {
-        ProbeResult cpuLow = ProbeResult.success(Backend.CPU_LOW_LOAD, 90, 2900, 2650, 5100, cleanFidelity());
+        ProbeResult cpuLow = ProbeResult.success(Backend.CPU_LOW_LOAD, 90, 3100, 2950, 5100, cleanFidelity());
         ProbeResult cpuFast = ProbeResult.success(Backend.CPU_FAST, 90, 1700, 1550, 5600, cleanFidelity());
 
         assertEquals(Backend.CPU_FAST, SingBackendPolicy.chooseWinner(Arrays.asList(cpuLow, cpuFast)));
@@ -162,11 +162,14 @@ public final class SingBackendPolicyTest {
         assertEquals(Backend.CPU_SINGLE, SingBackendPolicy.chooseWinner(Arrays.asList(two, single)));
         assertEquals(1, Backend.CPU_SINGLE.cpuThreads(8));
         assertFalse(SingBackendPolicy.shouldTrySingleCpu(ProbeResult.success(
-                Backend.CPU_LOW_LOAD, 80, 2700, 2700, 4500, cleanFidelity())));
+                Backend.CPU_LOW_LOAD, 80, 3000, 3000, 4500, cleanFidelity())));
         assertFalse(SingBackendPolicy.preferSingleCpu(two, ProbeResult.success(
-                Backend.CPU_SINGLE, 80, 2900, 2601, 2450, cleanFidelity())));
-        assertFalse(SingBackendPolicy.preferSingleCpu(two, ProbeResult.success(
-                Backend.CPU_SINGLE, 80, 2400, 2400, 3100, cleanFidelity())));
+                Backend.CPU_SINGLE, 80, 3000, 2901, 2450, cleanFidelity())));
+        // The app also renders lyrics during a probe. A single worker can use at most 2900 ms here.
+        assertTrue(SingBackendPolicy.preferSingleCpu(two, ProbeResult.success(
+                Backend.CPU_SINGLE, 80, 2900, 2900, 4100, cleanFidelity())));
+        ProbeResult efficientTwo = ProbeResult.success(Backend.CPU_LOW_LOAD, 80, 1400, 1400, 2300, cleanFidelity());
+        assertFalse(SingBackendPolicy.preferSingleCpu(efficientTwo, single));
         assertFalse(SingBackendPolicy.preferSingleCpu(two,
                 ProbeResult.failure(Backend.CPU_SINGLE, "output mismatch")));
     }
@@ -174,15 +177,15 @@ public final class SingBackendPolicyTest {
     @Test
     public void restoresTwoThreadsOnSustainedSlowdownOrOneVerySlowWindow() {
         SingBackendPolicy.SlowWindowGuard guard = new SingBackendPolicy.SlowWindowGuard();
-        assertFalse(guard.shouldIncreaseThreads(2700));
-        assertFalse(guard.shouldIncreaseThreads(2600));
-        assertFalse(guard.shouldIncreaseThreads(2800));
-        assertTrue(guard.shouldIncreaseThreads(2700));
+        assertFalse(guard.shouldIncreaseThreads(3201));
+        assertFalse(guard.shouldIncreaseThreads(3200));
+        assertFalse(guard.shouldIncreaseThreads(3400));
+        assertTrue(guard.shouldIncreaseThreads(3201));
         assertTrue(new SingBackendPolicy.SlowWindowGuard().shouldIncreaseThreads(3900));
     }
 
     @Test
-    public void upgradesTwoThreadCacheOnceAndRemembersRuntimeFallback() {
+    public void upgradesTwoThreadCacheOnceAndRetainsCurrentChoices() {
         CacheState state = CacheState.fresh("device");
         state.selected = Backend.CPU_LOW_LOAD;
         state.block(Backend.NNAPI_NPU);
@@ -195,6 +198,28 @@ public final class SingBackendPolicyTest {
         assertEquals(Backend.CPU_SINGLE, CacheState.load(migrated.toProperties(), "device").selected);
         migrated.selected = Backend.CPU_LOW_LOAD;
         assertEquals(Backend.CPU_LOW_LOAD, CacheState.load(migrated.toProperties(), "device").selected);
+    }
+
+    @Test
+    public void rechecksOldMultiThreadPicksButKeepsVerifiedSingleAndAccelerators() {
+        for (Backend backend : Backend.values()) {
+            CacheState state = CacheState.fresh("device");
+            state.selected = backend;
+            Properties old = state.toProperties();
+            old.setProperty("cpuPolicy", "2");
+            Backend expected = backend == Backend.CPU_SINGLE || backend.isHardwareAccelerator() ? backend : null;
+            assertEquals(expected, CacheState.load(old, "device").selected);
+        }
+    }
+
+    @Test
+    public void temporarySlowdownCanRecoverWithoutEscalatingBeyondTwoWorkers() {
+        SingBackendPolicy.AdaptiveThreads auto = new SingBackendPolicy.AdaptiveThreads();
+        Backend current = auto.next(Backend.CPU_SINGLE, 2, 3900);
+        assertEquals(Backend.CPU_LOW_LOAD, current);
+        assertEquals(current, auto.next(current, 2, 4100));
+        for (int i = 0; i < 5; i++) assertEquals(current, auto.next(current, 2, 1250));
+        assertEquals(Backend.CPU_SINGLE, auto.next(current, 2, 1250));
     }
 
     @Test
@@ -215,8 +240,8 @@ public final class SingBackendPolicyTest {
 
     @Test
     public void avoidsExtraProbesOutsideTheBorderlineRangeAndRespectsCoreCount() {
-        assertFalse(SingBackendPolicy.isNearCpuBudget(2600));
-        assertTrue(SingBackendPolicy.isNearCpuBudget(2601));
+        assertFalse(SingBackendPolicy.isNearCpuBudget(2900));
+        assertTrue(SingBackendPolicy.isNearCpuBudget(2901));
         assertTrue(SingBackendPolicy.isNearCpuBudget(3900));
         assertFalse(SingBackendPolicy.isNearCpuBudget(3901));
         assertEquals(2, Backend.CPU_LOW_LOAD.cpuThreads(8));
@@ -345,6 +370,9 @@ public final class SingBackendPolicyTest {
         // Stereo 44.1 kHz AAC (1024-frame chunks, ~0.6s compute per 4.92s window).
         assertSteadyStateZeroDeadlineMisses(44_100, 1024, 2, 600L, 0);
         assertSteadyStateZeroDeadlineMisses(48_000, 1024, 2, 2_600L, 1);
+        // Full-window threshold includes spectrum conversion and surround masking.
+        assertSteadyStateZeroDeadlineMisses(48_000, 1024, 2, SingBackendPolicy.MAX_WINDOW_MS, 1);
+        assertSteadyStateZeroDeadlineMisses(48_000, 1536, 1, SingBackendPolicy.MAX_WINDOW_MS, 1);
         // Slower device (2.4s compute per 4.92s window) with 12ch Atmos still stabilizes with zero misses.
         assertSteadyStateZeroDeadlineMisses(48_000, 1536, 1, 2_400L, 1);
     }

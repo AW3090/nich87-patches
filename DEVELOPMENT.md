@@ -332,32 +332,41 @@ subwoofer bass without extra neural inference passes.
 
 Under Nich87 Patches → Audio → Vocal separation CPU threads, Automatic
 uses the calibration below by default. Adaptive starts from the cached CPU
-choice or two threads and adjusts between one and four workers. Two windows
-over 2.6 s or one at least 3.9 s add a worker. Six consecutive windows whose
-estimated time with one fewer worker stays within 2 s remove one. Fixed
+choice or two threads and adjusts between one and four workers. Fixed
 modes request one to four workers, capped by the available processors.
-Android schedules the workers on physical cores. Changes apply before the
-next active inference window and preserve the automatic calibration cache.
-Switching back to Automatic without a cached result runs calibration once.
+Changes apply before the next active inference window and preserve the
+automatic calibration cache. Switching back to Automatic without a cached
+result runs calibration once.
 
-On devices with at least four cores, calibration starts with two CPU threads
-at `nice +6`. A probe that takes more than 2.6 s and at most 3.9 s runs once
-more in the same session to account for cold-start costs. If two threads
-remain in that range, calibration tries three before escalating to four.
-Slower two-thread results go straight to four. The smallest pool that meets
-the 2.6 s budget leaves time for audio processing within the 4.92 s stride.
-If two threads meet that budget, calibration also tries a single thread.
-It accepts this option only when it produces exactly the same calibration
-output, uses less CPU time and stays within budget. During playback, two
-consecutive windows over 2.6 s or one window of at least 3.9 s restore the
-two-thread session. This includes time spent on resampling and surround
-processing. The choice is cached across launches. Calibration rechecks
-older CPU selections once and retains the list of blocked accelerators.
+The dedicated inference thread sets its Linux nice value to +15 before
+creating the ONNX Runtime pool. This gives interactive work priority without
+pinning workers to specific cores. If the native helper is unavailable, the
+worker uses Android nice +9. AudioTrack and the UI keep their own priorities.
+
+On devices with at least four cores, calibration starts with two CPU threads.
+A probe over 2.9 s and at most 3.9 s runs once more in the same session to
+account for cold starts. If two threads remain in that range, calibration
+tries three before four. Slower results go straight to four. If two threads
+meet the 2.9 s budget, calibration also tries a single thread. The single
+worker must reproduce the reference output exactly and meet the same budget
+at lower estimated CPU cost. Its CPU time is bounded by elapsed time to
+exclude excess process CPU usage from concurrent playback and rendering.
+Older multi-thread CPU choices are rechecked once, retaining verified single
+workers and blocked accelerators.
+
+Playback allows 3.2 s per 4.92 s stride, including resampling and surround
+processing. In Adaptive mode two consecutive windows over 3.2 s or one at
+least 3.9 s add a worker. Six consecutive windows projected to take at most
+2.6 s with one fewer worker remove one. Automatic uses the same recovery
+rules between one and two workers when calibration selected a single thread.
+A temporary slowdown leaves the saved choice intact.
 
 On arm64, `libvoidhack_sing_fft.so` runs the radix-2 stages of the forward
 and inverse FFTs. The kernel uses the Java sine and cosine coefficients and
-disables floating-point contraction to preserve rounding. The Java FFT
-remains available if the native library cannot load.
+disables floating-point contraction to preserve rounding. It copies one FFT
+into bounded native scratch so that preemption does not hold a JNI critical
+section across a scheduling delay. The Java FFT remains available if the
+native library cannot load.
 
 To avoid GPU contention with `SurfaceFlinger` and system UI rendering,
 Android 10+ probes hardware accelerators only if CPU inference exceeds the
