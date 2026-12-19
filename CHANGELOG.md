@@ -1,3 +1,9 @@
+## [1.14.0-dev.4](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.3...v1.14.0-dev.4) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* Prevent Liquid Glass sidebar flicker over animated Apple Music artwork ([8cc2cb8](https://github.com/Nich87/nich87-patches/commit/8cc2cb85cac67215a73cd5e3cc64b15880fb72a2)), closes [#57](https://github.com/Nich87/nich87-patches/issues/57)
+
 ## [1.14.0-dev.3](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.2...v1.14.0-dev.3) (2026-12-19)
 
 ### ✨ New Features
