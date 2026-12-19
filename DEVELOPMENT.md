@@ -409,6 +409,9 @@ chain or scheduling another frame. To check this, pause a song and scroll
 Home until the animated New Music card sits behind both bars. Stop scrolling
 and watch a full loop. The glass should follow the artwork across the width
 of the card, with no vertical seam, flashes or frozen text from earlier frames.
+In a wide window, open the sidebar over an animated station in Top Picks
+and leave it still. The artwork should keep moving through the glass without
+flashing. Close and reopen the sidebar, then repeat over static album covers.
 
 In compact mode only solid off-target gutters
 are cropped; the sampling grid and edge padding stay fixed. During a row
