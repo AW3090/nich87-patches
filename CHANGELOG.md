@@ -1,3 +1,9 @@
+## [1.14.0-dev.3](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.2...v1.14.0-dev.3) (2026-12-19)
+
+### ✨ New Features
+
+* Adapt Apple Music navigation and Now Playing to window shape ([750b61d](https://github.com/Nich87/nich87-patches/commit/750b61d83c4d334915e77b7784b9cc2b8202514b)), closes [#59](https://github.com/Nich87/nich87-patches/issues/59)
+
 ## [1.14.0-dev.2](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.1...v1.14.0-dev.2) (2026-12-19)
 
 ### 🐛 Bug Fixes
