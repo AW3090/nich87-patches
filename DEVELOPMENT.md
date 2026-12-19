@@ -496,17 +496,24 @@ The two appearance patches can be selected independently in Morphe.
 ### Tablet split-view Now Playing
 
 Select `Tablet split-view Now Playing` to let Apple Music follow the device's
-rotation setting. Landscape phones with at least 480 dp of available width and
-a smallest width of 320 dp put artwork beside track details and playback controls,
-with an embedded native lyrics preview above the track metadata when lyrics are
-available. Opening lyrics or Up Next places that panel beside the artwork and
-track details. Playback buttons sit directly below the timeline, all three Now
-Playing views (song, lyrics and Up Next) share the same 5-button bottom row
+rotation setting and adapt to the current app window in fullscreen, split-screen
+and freeform modes. A window wider than it is tall uses the tablet drawer,
+top tabs and two-column player. Square and taller windows use the phone's
+bottom tabs and single-column player. The patch compares window bounds in
+pixels so rounding to dp cannot change the decision near a square. It requests
+recreation only when a retained window crosses that boundary. Android still
+reloads size-specific resources as needed, including compact player controls.
+
+Compact wide windows put artwork beside track details and playback controls.
+On phones, an embedded native lyrics preview appears above the track metadata
+when lyrics are available. Opening lyrics or Up Next places that panel beside
+the artwork and track details. Playback buttons sit directly below the timeline.
+All three Now Playing views (song, lyrics and Up Next) share the same 5-button bottom row
 (translation/pronunciation, lyrics, cast, Up Next and vocal separation), and the
 translation/pronunciation menu opens above the button when anchored at the
 bottom edge. The lyrics source button sits below the lyrics.
 
-Landscape tablets with at least 720 dp of available width and a smallest width
+Wide windows with at least 720 dp of available width and a smallest width
 of 600 dp show the same unified 5-button row on the song view and in the left
 column of both lyrics and Up Next, giving the right-hand lyrics and Up Next
 panels full top-to-bottom height with a compact 12 dp edge fade and a centered

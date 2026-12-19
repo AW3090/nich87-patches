@@ -90,7 +90,13 @@ public final class PatchSettings {
     }
 
     private static boolean hasBottomBarMinimizer(Context context) {
-        return minimizeBottomBar() && context.getResources().getConfiguration().screenWidthDp < 600;
+        return minimizeBottomBar() && !usesNavigationDrawer(context);
+    }
+
+    public static boolean usesNavigationDrawer(Context context) {
+        var resources = context.getResources();
+        int id = resources.getIdentifier("useNavigationDrawer", "bool", context.getPackageName());
+        return id != 0 && resources.getBoolean(id);
     }
 
     public static SharedPreferences appearancePreferences(Context context) {

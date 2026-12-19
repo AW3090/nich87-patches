@@ -10,6 +10,8 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 
+import app.voidhack.extension.applemusic.library.PatchSettings;
+
 public final class TabletGlass implements View.OnAttachStateChangeListener,
         ViewTreeObserver.OnPreDrawListener {
     private static boolean optionBlurPending;
@@ -94,7 +96,6 @@ public final class TabletGlass implements View.OnAttachStateChangeListener,
 
     public static void bind(View surface, View target) {
         if (Build.VERSION.SDK_INT < 33 || surface.getId() == View.NO_ID) return;
-        boolean wide = surface.getResources().getConfiguration().screenWidthDp >= 600;
         String name = surface.getResources().getResourceEntryName(surface.getId());
         float density = surface.getResources().getDisplayMetrics().density;
         float radius;
@@ -103,7 +104,7 @@ public final class TabletGlass implements View.OnAttachStateChangeListener,
         boolean isSearchBar = false;
         switch (name) {
             case "drawer_blur":
-                if (!wide) return;
+                if (!PatchSettings.usesNavigationDrawer(surface.getContext())) return;
                 radius = 24 * density;
                 isDrawer = true;
                 break;

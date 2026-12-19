@@ -8,6 +8,16 @@ import static org.junit.Assert.assertTrue;
 
 public class SplitControlsPolicyTest {
     @Test
+    public void switchesAtTheWindowDiagonalRegardlessOfSize() {
+        assertTrue(SplitControlsPolicy.useTabletLayout(471, 283));
+        assertTrue(SplitControlsPolicy.useTabletLayout(1001, 1000));
+        assertFalse(SplitControlsPolicy.useTabletLayout(1000, 1000));
+        assertFalse(SplitControlsPolicy.useTabletLayout(999, 1000));
+        assertFalse(SplitControlsPolicy.useTabletLayout(1256, 2760));
+        assertTrue(SplitControlsPolicy.useTabletLayout(1113, 626));
+    }
+
+    @Test
     public void setsAndClearsLyricsImmersiveFlagsMatchingStockAppleMusic() {
         int base = 0x0500; // layout flags without hide-navigation
         int hidden = SplitControlsPolicy.applySystemNavHidden(base, true);

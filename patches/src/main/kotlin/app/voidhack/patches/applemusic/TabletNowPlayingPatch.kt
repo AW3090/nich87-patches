@@ -30,7 +30,8 @@ private const val EDGE_PADDING = "${SPLIT_DIMEN}edge_action_padding"
 private const val ROW_MARGIN = "${SPLIT_DIMEN}controls_bottom_margin"
 private const val NATIVE_LYRIC_TEXT = "com.apple.android.music.common.views.CustomTextView"
 private const val TABLET_LYRIC_TEXT = "app.voidhack.extension.applemusic.tablet.TabletLyricTextView"
-private const val PHONE_LAYOUT = "layout-sw320dp-w480dp-land"
+private const val PHONE_LAYOUT = "layout-land"
+private const val WINDOW_LAYOUT = "Lapp/voidhack/extension/applemusic/tablet/WindowLayout;"
 private const val PHONE_LYRICS_CONTROLS = "@layout/voidhack_compact_lyrics_controls"
 private const val TABLET_SONG_CONTROLS = "@layout/voidhack_tablet_song_controls"
 
@@ -625,27 +626,106 @@ private val tabletNowPlayingResources = resourcePatch {
                 <dimen name="lyrics_line_margin_horiz">32dp</dimen>
             </resources>
         """.trimIndent())
-        // The phone qualifier outranks the stock w600dp layout. Keep the tablet song page on its native layout with 5 controls.
+        // Keep the roomy song controls on large landscape windows.
         val tabletPlayerPath = "res/layout-sw600dp-land/music_player.xml"
         val tabletPlayer = get(tabletPlayerPath, false)
         tabletPlayer.parentFile.mkdirs()
         get("res/layout-w600dp/music_player.xml").copyTo(tabletPlayer)
         document(tabletPlayerPath).use { it.documentElement.tabletSongPlayer() }
     }
+
+    // Liquid Glass edits the original drawer during execution. Move it afterwards, retaining
+    // the original data-binding tags so Apple Music still selects the correct binding class.
+    finalize {
+        fun moveLayout(name: String, from: String, to: String) {
+            val source = "res/layout-$from/$name.xml"
+            get(source).copyTo(get("res/layout-$to/$name.xml", false))
+            delete(source)
+        }
+        moveLayout("activity_main", "w600dp", "land")
+        moveLayout("fragment_music_content", "w600dp", "land")
+        delete("res/layout-w600dp/music_player.xml")
+
+        // Keep wide-window transport variants together with their button and artwork sizes.
+        // The previous-button patch has already copied the controls it needs into the phone layout.
+        for (width in listOf("w675dp", "w735dp", "w830dp")) {
+            moveLayout("mini_player", width, "$width-land")
+        }
+        for (width in listOf("w600dp", "w675dp", "w735dp")) {
+            val destination = "res/values-$width-land/dimens.xml"
+            if (width != "w600dp") {
+                val file = get(destination, false)
+                file.parentFile.mkdirs()
+                file.writeText("<resources/>")
+            }
+            document("res/values-$width/dimens.xml").use { source ->
+                document(destination).use { landscape ->
+                    for (dimen in source.documentElement.children()) {
+                        val name = dimen.getAttribute("name")
+                        if (name.startsWith("mini_player_") || name == "miniplayer_height") {
+                            landscape.documentElement.appendChild(landscape.importNode(dimen, true))
+                            source.documentElement.removeChild(dimen)
+                        }
+                    }
+                }
+            }
+        }
+        val drawerPill = get("res/drawable-w600dp/bg_drawer_item_pill.xml", false)
+        if (drawerPill.isFile) {
+            drawerPill.copyTo(get("res/drawable-land/bg_drawer_item_pill.xml", false))
+        }
+        val switches = setOf("is_tablet", "useNavigationDrawer")
+        for (qualifier in listOf("w600dp", "sw600dp")) {
+            document("res/values-$qualifier/bools.xml").use { values ->
+                val root = values.documentElement
+                root.children().filter { it.getAttribute("name") in switches }
+                    .forEach { root.removeChild(it) }
+            }
+        }
+        document("res/values-land/bools.xml").use { values ->
+            for (name in switches) {
+                val flag = values.createElement("bool")
+                flag.setAttribute("name", name)
+                flag.textContent = "true"
+                values.documentElement.appendChild(flag)
+            }
+        }
+    }
 }
 
 @Suppress("unused")
 val tabletNowPlayingPatch = bytecodePatch(
     name = "Tablet split-view Now Playing",
-    description = "Arranges Now Playing, lyrics and Up Next in two columns on landscape phones, tablets and unfolded devices.",
+    description = "Switches navigation and Now Playing with the window shape. Wide windows use tablet navigation and two columns for Now Playing, lyrics and Up Next. Square and tall windows use the phone layout.",
 ) {
     dependsOn(tabletNowPlayingResources, lyricsSettingsPatch)
     compatibleWith(appleMusicCompatibility)
     execute {
         enableLyricsFeature("landscapeLyricSize")
-        val activityCreate = mutableClassDefBy("Lcom/apple/android/music/common/MainActivity;").methods.single {
+        val activity = mutableClassDefBy("Lcom/apple/android/music/common/MainActivity;")
+        val activityCreate = activity.methods.single {
             it.name == "onCreate" && it.parameterTypes == listOf("Landroid/os/Bundle;")
         }
+        // AppCompat's attachBaseContext is final. Only adjust the MainActivity instance.
+        val attach = generateSequence(activity) { mutableClassDefBy(checkNotNull(it.superclass)) }
+            .mapNotNull { owner -> owner.methods.singleOrNull {
+                it.name == "attachBaseContext" && it.parameterTypes == listOf("Landroid/content/Context;")
+            } }.first()
+        check(checkNotNull(attach.implementation).registerCount in 3..16)
+        attach.addInstructionsWithLabels(0, """
+            instance-of v0, p0, ${activity.type}
+            if-eqz v0, :native
+            invoke-static/range {p1 .. p1}, $WINDOW_LAYOUT->forWindow(Landroid/content/Context;)Landroid/content/Context;
+            move-result-object p1
+        """, ExternalLabel("native", attach.getInstruction(0)))
+        val created = activityCreate.instructions.withIndex().single { (_, instruction) ->
+            (instruction.opcode == Opcode.INVOKE_SUPER || instruction.opcode == Opcode.INVOKE_SUPER_RANGE) &&
+                ((instruction as ReferenceInstruction).reference as MethodReference).name == "onCreate"
+        }
+        activityCreate.addInstruction(created.index + 1,
+            "invoke-static/range {p0 .. p0}, $WINDOW_LAYOUT->watch(Landroid/app/Activity;)V")
+        MusicContentViewCreated.method.addInstruction(0,
+            "invoke-static/range {p1 .. p1}, $WINDOW_LAYOUT->fitNavigation(Landroid/view/View;)V")
         val orientation = activityCreate.instructions.withIndex().single { (_, instruction) ->
             val ref = (instruction as? ReferenceInstruction)?.reference as? MethodReference
             ref?.name == "setRequestedOrientation" && ref.parameterTypes == listOf("I")

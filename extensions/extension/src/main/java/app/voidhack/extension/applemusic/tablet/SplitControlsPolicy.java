@@ -14,6 +14,10 @@ public final class SplitControlsPolicy {
 
     private SplitControlsPolicy() {}
 
+    public static boolean useTabletLayout(int width, int height) {
+        return width > height;
+    }
+
     public static boolean protectsCollapseStart(boolean hitsSing, int smallestWidthDp,
             boolean windowInLandscape, java.util.function.BooleanSupplier hitsLowerControls) {
         return hitsSing || (smallestWidthDp >= 600 && windowInLandscape && hitsLowerControls.getAsBoolean());
