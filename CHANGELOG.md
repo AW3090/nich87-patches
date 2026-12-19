@@ -1,3 +1,9 @@
+## [1.14.0-dev.2](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.1...v1.14.0-dev.2) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* Reduce system stutter during Apple Music vocal separation ([7aab0c8](https://github.com/Nich87/nich87-patches/commit/7aab0c81f6c9f49f88a9838c66bc5b7797f9e5dd)), closes [#60](https://github.com/Nich87/nich87-patches/issues/60)
+
 ## [1.14.0-dev.1](https://github.com/Nich87/nich87-patches/compare/v1.13.1-dev.1...v1.14.0-dev.1) (2026-12-18)
 
 ### ✨ New Features

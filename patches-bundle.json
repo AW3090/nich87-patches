@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-18T19:37:59",
-  "description": "## [1.14.0-dev.1](https://github.com/Nich87/nich87-patches/compare/v1.13.1-dev.1...v1.14.0-dev.1) (2026-12-18)\n\n### ✨ New Features\n\n* Optimize Apple Music vocal separation and add CPU thread controls ([58f8c9c](https://github.com/Nich87/nich87-patches/commit/58f8c9c53b6aed337b369ba7db32e3299f0635e3)), closes [#60](https://github.com/Nich87/nich87-patches/issues/60)",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.1/patches-1.14.0-dev.1.mpp",
+  "created_at": "2026-12-19T00:29:30",
+  "description": "## [1.14.0-dev.2](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.1...v1.14.0-dev.2) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* Reduce system stutter during Apple Music vocal separation ([7aab0c8](https://github.com/Nich87/nich87-patches/commit/7aab0c81f6c9f49f88a9838c66bc5b7797f9e5dd)), closes [#60](https://github.com/Nich87/nich87-patches/issues/60)",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.2/patches-1.14.0-dev.2.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.1"
+  "version": "1.14.0-dev.2"
 }
