@@ -3,9 +3,9 @@ package app.voidhack.extension.applemusic.tablet;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Insets;
 import android.graphics.Rect;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 
@@ -31,20 +31,25 @@ public final class WindowLayout {
     public static void fitNavigation(View root) {
         String pkg = root.getContext().getPackageName();
         View bar = root.findViewById(root.getResources().getIdentifier("top_nav_blur", "id", pkg));
-        if (bar == null) return;
-        View host = root.findViewById(root.getResources().getIdentifier("tab_navigation_host", "id", pkg));
-        if (host == null || !(host.getLayoutParams() instanceof ViewGroup.MarginLayoutParams params)) return;
-        int originalTop = params.topMargin;
-        // Keep the two trailing toolbar actions accessible when they don't fit next to the tabs.
-        int actions = Math.round(112 * root.getResources().getDisplayMetrics().density);
-        bar.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-            int gap = Math.min(l, root.getWidth() - r);
-            int top = originalTop + (gap < actions ? b + t : 0);
-            if (params.topMargin != top) {
-                params.topMargin = top;
-                host.setLayoutParams(params);
-            }
-        });
+        if (bar == null || !(bar.getParent() instanceof View row) || row == root) return;
+        // Apple sizes the blur to the measured Compose pill. Transform its dedicated parent
+        // before drawing so tab presses can still animate the two children independently.
+        View.OnLayoutChangeListener fit = (v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (bar.getWidth() <= 0 || root.getWidth() <= 0) return;
+            WindowInsets window = row.getRootWindowInsets();
+            Insets safe = window == null ? Insets.NONE
+                    : window.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            SplitControlsPolicy.NavigationFit layout = new SplitControlsPolicy.NavigationFit(
+                    root.getWidth(), row.getLeft() + bar.getLeft(), row.getLeft() + bar.getRight(), safe.left, safe.right,
+                    row.getResources().getDisplayMetrics().density, row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+            row.setPivotX((bar.getLeft() + bar.getRight()) * 0.5f);
+            row.setPivotY((bar.getTop() + bar.getBottom()) * 0.5f);
+            row.setScaleX(layout.scale);
+            row.setScaleY(layout.scale);
+            row.setTranslationX(layout.offset);
+        };
+        root.addOnLayoutChangeListener(fit);
+        bar.addOnLayoutChangeListener(fit);
     }
 
     public static void watch(Activity activity) {

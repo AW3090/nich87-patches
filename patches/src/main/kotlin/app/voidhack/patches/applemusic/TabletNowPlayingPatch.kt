@@ -479,6 +479,49 @@ private fun Element.resizableLyricText() {
     ownerDocument.renameNode(this, null, TABLET_LYRIC_TEXT)
 }
 
+// Transform the Compose row, its blur and the optional Liquid Glass touch overlay together.
+// The page behind them must keep filling the window, even during a resize.
+private fun Element.groupTopNavigation() {
+    val blur = children().single { it.id() == "top_nav_blur" }
+    val tabs = children().single { it.id() == "top_nav_tabs" }
+    val row = ownerDocument.createElement("androidx.constraintlayout.widget.ConstraintLayout")
+    // Measure at Apple's original minimum tablet width so Compose doesn't truncate
+    // the last item before the entire row is fitted to a narrow window.
+    row.width("0dp")
+    row.height("wrap_content")
+    row.constraint("Width_min", "600dp")
+    row.constraint("Start_toStartOf", "parent")
+    row.constraint("End_toEndOf", "parent")
+    row.constraint("Top_toTopOf", "parent")
+    row.android("clipChildren", "false")
+    insertBefore(row, tabs)
+    row.appendChild(blur)
+    row.appendChild(tabs)
+}
+
+// Keep Apple's complete 830dp binding. The five transport buttons share 40% of the
+// available width, with another 8% each for More, Lyrics and Up Next.
+private fun Element.compactMiniPlayer() {
+    val content = children().single { it.id() == "mini_player_content" }
+    content.android("paddingStart", "8dp")
+    content.android("paddingEnd", "8dp")
+    val views = content.children().associateBy { it.id() }
+    views.getValue("buttons_container").apply {
+        width("0dp")
+        constraint("Width_percent", "0.4")
+        android("layout_marginEnd", "4dp")
+        children().forEach { it.width("0dp") }
+    }
+    views.getValue("miniplayer_text_container").android("layout_marginStart", "4dp")
+    views.getValue("lyrics_button").removeAttribute("android:layout_marginHorizontal")
+    for (id in listOf("overflow_button", "lyrics_button", "queue_button")) {
+        views.getValue(id).apply {
+            width("0dp")
+            constraint("Width_percent", "0.08")
+        }
+    }
+}
+
 private val tabletNowPlayingResources = resourcePatch {
     execute {
         fun variant(source: String, destination: String, transform: Element.() -> Unit) {
@@ -644,26 +687,31 @@ private val tabletNowPlayingResources = resourcePatch {
         }
         moveLayout("activity_main", "w600dp", "land")
         moveLayout("fragment_music_content", "w600dp", "land")
+        document("res/layout-land/fragment_music_content.xml").use { it.documentElement.groupTopNavigation() }
         delete("res/layout-w600dp/music_player.xml")
 
-        // Keep wide-window transport variants together with their button and artwork sizes.
-        // The previous-button patch has already copied the controls it needs into the phone layout.
-        for (width in listOf("w675dp", "w735dp", "w830dp")) {
-            moveLayout("mini_player", width, "$width-land")
-        }
+        // Mini-player previous button has already finished reading the 675dp layout.
+        // Neither of the narrower native variants includes lyrics or the queue.
+        delete("res/layout-w675dp/mini_player.xml")
+        delete("res/layout-w735dp/mini_player.xml")
+        moveLayout("mini_player", "w830dp", "w675dp-land")
+        get("res/layout-w675dp-land/mini_player.xml").copyTo(get("res/layout-land/mini_player.xml", false))
+        document("res/layout-land/mini_player.xml").use { it.documentElement.compactMiniPlayer() }
         for (width in listOf("w600dp", "w675dp", "w735dp")) {
-            val destination = "res/values-$width-land/dimens.xml"
-            if (width != "w600dp") {
-                val file = get(destination, false)
-                file.parentFile.mkdirs()
-                file.writeText("<resources/>")
-            }
+            // Reserve the stock 90dp margins for windows that fit the full row.
+            val target = if (width == "w600dp") "w830dp" else width
+            val destination = "res/values-$target-land/dimens.xml"
+            val file = get(destination, false)
+            file.parentFile.mkdirs()
+            if (!file.isFile) file.writeText("<resources/>")
             document("res/values-$width/dimens.xml").use { source ->
                 document(destination).use { landscape ->
                     for (dimen in source.documentElement.children()) {
                         val name = dimen.getAttribute("name")
                         if (name.startsWith("mini_player_") || name == "miniplayer_height") {
-                            landscape.documentElement.appendChild(landscape.importNode(dimen, true))
+                            if (width != "w600dp" || name != "mini_player_max_width") {
+                                landscape.documentElement.appendChild(landscape.importNode(dimen, true))
+                            }
                             source.documentElement.removeChild(dimen)
                         }
                     }

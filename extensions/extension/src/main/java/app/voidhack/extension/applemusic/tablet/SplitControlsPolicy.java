@@ -18,6 +18,23 @@ public final class SplitControlsPolicy {
         return width > height;
     }
 
+    /** Keep the pill centered whenever possible, then shift it before shrinking it. */
+    public static final class NavigationFit {
+        public final float scale;
+        public final float offset;
+
+        public NavigationFit(int width, int left, int right, int insetLeft, int insetRight,
+                             float density, boolean rtl) {
+            // The floating toolbar has one 48dp leading action, two trailing actions and edge spacing.
+            float start = insetLeft + (rtl ? 104 : 56) * density;
+            float end = width - insetRight - (rtl ? 56 : 104) * density;
+            float size = right - left;
+            float fitted = Math.min(size, Math.max(1f, end - start));
+            scale = fitted / size;
+            offset = Math.max(start, Math.min(left, end - fitted)) + (fitted - size) / 2f - left;
+        }
+    }
+
     public static boolean protectsCollapseStart(boolean hitsSing, int smallestWidthDp,
             boolean windowInLandscape, java.util.function.BooleanSupplier hitsLowerControls) {
         return hitsSing || (smallestWidthDp >= 600 && windowInLandscape && hitsLowerControls.getAsBoolean());

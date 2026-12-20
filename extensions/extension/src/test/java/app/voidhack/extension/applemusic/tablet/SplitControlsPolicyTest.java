@@ -18,6 +18,36 @@ public class SplitControlsPolicyTest {
     }
 
     @Test
+    public void keepsRoomyTabsCenteredAndShiftsBeforeShrinking() {
+        var roomy = new SplitControlsPolicy.NavigationFit(1113, 231, 882, 0, 0, 1.75f, false);
+        assertEquals(1f, roomy.scale, 0f);
+        assertEquals(0f, roomy.offset, 0f);
+
+        var shifted = new SplitControlsPolicy.NavigationFit(540, 90, 450, 0, 0, 1f, false);
+        assertEquals(1f, shifted.scale, 0f);
+        assertEquals(-14f, shifted.offset, 0f);
+    }
+
+    @Test
+    public void fitsMeasuredTabsBetweenToolbarActionsAcrossDensitiesAndDirections() {
+        for (float density : new float[]{1f, 1.5f, 2.75f, 3f, 4f}) {
+            for (int dp : new int[]{280, 320, 419, 480, 600, 840, 1200}) {
+                for (boolean rtl : new boolean[]{true, false}) {
+                    int width = Math.round(dp * density);
+                    int left = (width - Math.round(370 * density)) / 2;
+                    int right = width - left;
+                    var fit = new SplitControlsPolicy.NavigationFit(width, left, right, 12, 8, density, rtl);
+                    float center = width * 0.5f + fit.offset;
+                    float half = (right - left) * fit.scale * 0.5f;
+                    assertTrue(fit.scale > 0 && fit.scale <= 1);
+                    assertTrue(center - half >= 12 + (rtl ? 104 : 56) * density - 0.01f);
+                    assertTrue(center + half <= width - 8 - (rtl ? 56 : 104) * density + 0.01f);
+                }
+            }
+        }
+    }
+
+    @Test
     public void setsAndClearsLyricsImmersiveFlagsMatchingStockAppleMusic() {
         int base = 0x0500; // layout flags without hide-navigation
         int hidden = SplitControlsPolicy.applySystemNavHidden(base, true);

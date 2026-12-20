@@ -20,6 +20,7 @@ final class GlassPyramid {
     private int background;
     private float sourceX;
     private float sourceY;
+    private float sourceScale;
 
     GlassPyramid(RenderNode source) {
         this.source = source;
@@ -32,7 +33,7 @@ final class GlassPyramid {
         }
     }
 
-    boolean record(RenderNode atlas, int captureWidth, int captureHeight, float x, float y, int color,
+    boolean record(RenderNode atlas, int captureWidth, int captureHeight, float x, float y, float scale, int color,
                    float maxRadius, boolean crossWindow, CompactBarLayout row) {
         boolean resize = layout.update(captureWidth, captureHeight, maxRadius) || !atlas.hasDisplayList();
         float targetBottom = row != null && !row.animating() ? y + source.getHeight() : layout.height;
@@ -47,11 +48,12 @@ final class GlassPyramid {
         }
         // A different window's renderer can consume source damage before the popup draws.
         // Recording the crop again marks its filtered output dirty even at a fixed position.
-        if (!crossWindow && !resize && !recrop && sourceX == x && sourceY == y && background == color) {
+        if (!crossWindow && !resize && !recrop && sourceX == x && sourceY == y && sourceScale == scale && background == color) {
             return false;
         }
         sourceX = x;
         sourceY = y;
+        sourceScale = scale;
         background = color;
         capture.setPosition(-layout.tileLeft, -layout.tileTop,
                 layout.inputWidth() - layout.tileLeft, layout.inputHeight - layout.tileTop);
@@ -74,6 +76,7 @@ final class GlassPyramid {
         RecordingCanvas canvas = capture.beginRecording();
         canvas.drawColor(background);
         canvas.translate(sourceX - layout.trim, sourceY);
+        canvas.scale(sourceScale, sourceScale);
         canvas.drawRenderNode(source);
         capture.endRecording();
     }
