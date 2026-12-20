@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-20T09:27:38",
-  "description": "## [1.14.0-dev.6](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.5...v1.14.0-dev.6) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* Restore Wear OS playback controls for Apple Music ([353cfa3](https://github.com/Nich87/nich87-patches/commit/353cfa3435e492b5c4f200188a117185775fab9c)), closes [#62](https://github.com/Nich87/nich87-patches/issues/62)",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.6/patches-1.14.0-dev.6.mpp",
+  "created_at": "2026-12-20T16:18:54",
+  "description": "## [1.14.0-dev.7](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.6...v1.14.0-dev.7) (2026-12-20)\n\n### ✨ New Features\n\n* Add local smart playlists to Apple Music ([7d0181a](https://github.com/Nich87/nich87-patches/commit/7d0181a7946efd25fc7b3ec924046cabc89fc67d)), closes [#61](https://github.com/Nich87/nich87-patches/issues/61)",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.7/patches-1.14.0-dev.7.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.6"
+  "version": "1.14.0-dev.7"
 }

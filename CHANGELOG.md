@@ -1,3 +1,9 @@
+## [1.14.0-dev.7](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.6...v1.14.0-dev.7) (2026-12-20)
+
+### ✨ New Features
+
+* Add local smart playlists to Apple Music ([7d0181a](https://github.com/Nich87/nich87-patches/commit/7d0181a7946efd25fc7b3ec924046cabc89fc67d)), closes [#61](https://github.com/Nich87/nich87-patches/issues/61)
+
 ## [1.14.0-dev.6](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.5...v1.14.0-dev.6) (2026-12-20)
 
 ### 🐛 Bug Fixes
