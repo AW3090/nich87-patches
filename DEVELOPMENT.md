@@ -560,6 +560,67 @@ Tap a song to play it in place while keeping the existing queue. Tap the
 current song to pause or resume. Songs without a usable Apple Music
 catalog ID remain visible with playback disabled.
 
+### Local smart playlists
+
+Enable **Local smart playlists** and open **Library → Playlists**. Tap **+**
+or the empty screen’s **New Playlist** button. Choose **New Playlist** for
+Apple Music’s usual creation flow or **New Smart Playlist** to build a local
+mix. If Apple Music hides regular creation, **+** opens the smart playlist
+editor directly.
+
+For a mix of recent additions, name the playlist, tap **Choose Playlists**,
+select several mixes from your Library and leave **Match any** selected.
+Each song appears once. Turn on **Limit selection** and choose **25 songs**
+and **Most recently added**. Tap **Preview** to see the songs in order
+before saving. The addition date comes from Apple Music's Library metadata.
+
+- **Match all** requires every rule. For example, combine a playlist rule
+  with **Artist** and a range of release years.
+- **Add Group** lets each group use its own matching mode. To combine
+  Commute and Weekend and exclude Listen Later, put the first two in a
+  **Match any** group. Add a **Playlist** → **is not in** → **Listen Later**
+  rule outside the group and select **Match all** at the top level.
+- **Add Rule** also supports title, album, composer, genre, duration in
+  seconds, play count, date added, last played, favorite, downloaded and
+  explicit status. Dates accept fixed days, ranges or rolling periods.
+  Metadata availability depends on the Android library. Genre comes from
+  the album. Android does not expose the desktop checked-item flag.
+- Turn off **Match rules** to choose from your entire Library. Selection
+  limits support song count, minutes, hours, MB and GB. A time or size
+  limit skips songs whose duration or file size is unknown, and any song
+  that would exceed the remaining budget.
+
+Tap **?** for interactive diagrams with sample songs and examples of groups
+and limits. Existing local mixes retain their original inclusion and
+exclusion logic when edited in the new rule editor.
+
+Saved mixes appear above ordinary playlists with Apple Music’s smart
+playlist artwork. Searching filters them by name. They stay out of playlist
+folders, Favorites, Downloaded Music and the screens for adding music.
+Long-press a mix or open **More** on its playlist page to play, shuffle,
+edit rules, change artwork, delete the mix or open the diagrams. **Change
+Artwork** saves a square center crop of the selected image on this device.
+**Reset Artwork** restores the default icon. Neither action changes the
+original image or any song artwork.
+
+The patch saves names and rules on this device. With **Live Updating** on,
+it evaluates them on open and again when starting playback. Turn it off
+to save the matching track IDs and order each time you save the rules.
+Songs no longer accessible through the Library or source playlists are
+skipped. Apple Music’s playlist screen displays
+the matching songs. **Play**, **Shuffle** and song taps queue the playable
+tracks in Apple Music. While searching within a mix, only playable search
+results enter the queue, in displayed order. An empty search result leaves
+playback unchanged. The standard mini player and Now Playing remain available.
+
+Use the **More** menu to edit or delete a rule. If a source disappears,
+choose **Edit Rules** to remove or replace it. Saving reloads the mix.
+**Close** returns to Playlists. If the screen rotates during editing, reopen
+the same editor to resume the draft. Going back discards unsaved changes.
+
+Editing or deleting a mix leaves the original playlists and song ratings
+unchanged. Desktop smart playlist rules are not imported or synced.
+
 ### Music recommendations
 
 Select the optional **Music recommendations** patch and open **Library →
