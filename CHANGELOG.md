@@ -1,3 +1,9 @@
+## [1.14.0-dev.5](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.4...v1.14.0-dev.5) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* Fit Apple Music tablet controls in narrow windows and restore clone support ([cbc60f2](https://github.com/Nich87/nich87-patches/commit/cbc60f244de5ec467cc6380c70adc1e853842481)), closes [#59](https://github.com/Nich87/nich87-patches/issues/59)
+
 ## [1.14.0-dev.4](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.3...v1.14.0-dev.4) (2026-12-19)
 
 ### 🐛 Bug Fixes

@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-19T05:44:10",
-  "description": "## [1.14.0-dev.4](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.3...v1.14.0-dev.4) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* Prevent Liquid Glass sidebar flicker over animated Apple Music artwork ([8cc2cb8](https://github.com/Nich87/nich87-patches/commit/8cc2cb85cac67215a73cd5e3cc64b15880fb72a2)), closes [#57](https://github.com/Nich87/nich87-patches/issues/57)",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.4/patches-1.14.0-dev.4.mpp",
+  "created_at": "2026-12-20T08:55:55",
+  "description": "## [1.14.0-dev.5](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.4...v1.14.0-dev.5) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* Fit Apple Music tablet controls in narrow windows and restore clone support ([cbc60f2](https://github.com/Nich87/nich87-patches/commit/cbc60f244de5ec467cc6380c70adc1e853842481)), closes [#59](https://github.com/Nich87/nich87-patches/issues/59)",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.5/patches-1.14.0-dev.5.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.4"
+  "version": "1.14.0-dev.5"
 }
