@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-20T08:55:55",
-  "description": "## [1.14.0-dev.5](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.4...v1.14.0-dev.5) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* Fit Apple Music tablet controls in narrow windows and restore clone support ([cbc60f2](https://github.com/Nich87/nich87-patches/commit/cbc60f244de5ec467cc6380c70adc1e853842481)), closes [#59](https://github.com/Nich87/nich87-patches/issues/59)",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.5/patches-1.14.0-dev.5.mpp",
+  "created_at": "2026-12-20T09:27:38",
+  "description": "## [1.14.0-dev.6](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.5...v1.14.0-dev.6) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* Restore Wear OS playback controls for Apple Music ([353cfa3](https://github.com/Nich87/nich87-patches/commit/353cfa3435e492b5c4f200188a117185775fab9c)), closes [#62](https://github.com/Nich87/nich87-patches/issues/62)",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.6/patches-1.14.0-dev.6.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.5"
+  "version": "1.14.0-dev.6"
 }

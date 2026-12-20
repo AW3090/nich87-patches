@@ -1,3 +1,9 @@
+## [1.14.0-dev.6](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.5...v1.14.0-dev.6) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* Restore Wear OS playback controls for Apple Music ([353cfa3](https://github.com/Nich87/nich87-patches/commit/353cfa3435e492b5c4f200188a117185775fab9c)), closes [#62](https://github.com/Nich87/nich87-patches/issues/62)
+
 ## [1.14.0-dev.5](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.4...v1.14.0-dev.5) (2026-12-20)
 
 ### 🐛 Bug Fixes
