@@ -90,6 +90,23 @@ context lookup during class initialization and honors `updateProviders=false`.
 Without a rename the patch leaves the original authorities, shared UID and
 layout behaviors intact.
 
+### Wear OS media controls
+
+`Fix Wear OS media controls` is enabled by default. On Android 11 and later,
+package visibility can prevent Media3 from recognizing a watch companion
+with notification access. Apple Music then shares song information but
+withholds playback commands. See [AndroidX Media issue #3507](https://github.com/androidx/media/issues/3507).
+
+The patch adds two manifest queries. Some companions export a notification
+listener. Others, including the Galaxy Watch6 and Watch7 plugins, keep that
+listener private and export a companion device service. Apple Music still
+checks the caller's permissions and decides which commands the queue supports.
+
+To verify, grant the watch companion notification access on the phone and
+play a track in the middle of an album. From the watch, pause, resume, skip
+forward, then immediately skip back. Check the playback state and track
+on the phone after each step.
+
 ### Mini-player previous button
 
 `Mini-player previous button` keeps the phone layout and uses Apple Music's
