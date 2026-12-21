@@ -1,3 +1,9 @@
+## [1.14.0-dev.9](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.8...v1.14.0-dev.9) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* fit tablet navigation and collection headers in split windows ([b4d8c4a](https://github.com/Nich87/nich87-patches/commit/b4d8c4a92e90ca0df1e288fe686eed8ea2681da9))
+
 ## [1.14.0-dev.8](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.7...v1.14.0-dev.8) (2026-12-21)
 
 ### 🐛 Bug Fixes
