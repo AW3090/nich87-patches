@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-20T16:18:54",
-  "description": "## [1.14.0-dev.7](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.6...v1.14.0-dev.7) (2026-12-20)\n\n### ✨ New Features\n\n* Add local smart playlists to Apple Music ([7d0181a](https://github.com/Nich87/nich87-patches/commit/7d0181a7946efd25fc7b3ec924046cabc89fc67d)), closes [#61](https://github.com/Nich87/nich87-patches/issues/61)",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.7/patches-1.14.0-dev.7.mpp",
+  "created_at": "2026-12-21T10:43:57",
+  "description": "## [1.14.0-dev.8](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.7...v1.14.0-dev.8) (2026-12-21)\n\n### 🐛 Bug Fixes\n\n* Play songs selected from the Wear OS queue in Apple Music ([4f72dee](https://github.com/Nich87/nich87-patches/commit/4f72dee0ce2df7a2cdede4b084218b99a1fdc73d)), closes [#62](https://github.com/Nich87/nich87-patches/issues/62)",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.8/patches-1.14.0-dev.8.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.7"
+  "version": "1.14.0-dev.8"
 }

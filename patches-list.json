@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.14.0-dev.7",
+  "version": "1.14.0-dev.8",
   "patches": [
     {
       "name": "Android Auto album and artist browsing",
@@ -1137,7 +1137,7 @@
     },
     {
       "name": "Fix Wear OS media controls",
-      "description": "Lets Apple Music recognize watch companion apps with notification access for playback controls.",
+      "description": "Lets watch companion apps with notification access control playback and select upcoming songs.",
       "default": true,
       "category": null,
       "compatiblePackages": [

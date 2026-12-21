@@ -1,3 +1,9 @@
+## [1.14.0-dev.8](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.7...v1.14.0-dev.8) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* Play songs selected from the Wear OS queue in Apple Music ([4f72dee](https://github.com/Nich87/nich87-patches/commit/4f72dee0ce2df7a2cdede4b084218b99a1fdc73d)), closes [#62](https://github.com/Nich87/nich87-patches/issues/62)
+
 ## [1.14.0-dev.7](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.6...v1.14.0-dev.7) (2026-12-20)
 
 ### ✨ New Features
