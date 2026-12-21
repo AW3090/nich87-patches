@@ -18,45 +18,90 @@ public final class SplitControlsPolicy {
         return width > height;
     }
 
+    /** All coordinates are window-relative, with system insets already removed. */
+    public static int headerViewportHeight(int windowTop, int windowBottom, int headerTop, int miniPlayerTop) {
+        int top = Math.max(windowTop, headerTop);
+        int bottom = miniPlayerTop > top ? Math.min(windowBottom, miniPlayerTop) : windowBottom;
+        return Math.max(1, bottom - top);
+    }
+
+    /** Reserve Back, Share and More even if Compose has already removed one of them. */
+    public static final class NavigationRegion {
+        private final float gap;
+        private final int width;
+        private float left;
+        private float right;
+
+        public NavigationRegion(int width, int insetLeft, int insetRight, float density, boolean rtl) {
+            gap = 8f * density;
+            this.width = width;
+            left = insetLeft + (rtl ? 96f : 48f) * density + gap;
+            right = width - insetRight - (rtl ? 48f : 96f) * density - gap;
+        }
+
+        public void includeAction(float actionLeft, float actionRight) {
+            if (actionLeft + actionRight < width) {
+                left = Math.max(left, actionRight + gap);
+            } else {
+                right = Math.min(right, actionLeft - gap);
+            }
+        }
+    }
+
     /** Keep the pill centered whenever possible, then shift it before shrinking it. */
     public static final class NavigationFit {
         public final float scale;
+        public final float scaleX;
+        public final float scaleY;
         public final float offset;
         public final float offsetY;
+        public final boolean clearsActions;
 
         public NavigationFit(int width, int left, int right, int insetLeft, int insetRight,
                              float density, boolean rtl) {
-            // The floating toolbar has one 48dp leading action, two trailing actions and edge spacing.
-            float start = insetLeft + (rtl ? 104 : 56) * density;
-            float end = width - insetRight - (rtl ? 56 : 104) * density;
-            float size = right - left;
-            if (size <= 0f) {
-                scale = 1f;
-                offset = 0f;
-                offsetY = 0f;
-                return;
-            }
-            float fitted = Math.min(size, Math.max(1f, end - start));
-            scale = fitted / size;
-            offset = Math.max(start, Math.min(left, end - fitted)) + (fitted - size) / 2f - left;
-            offsetY = 0f;
+            this(left, right, new NavigationRegion(width, insetLeft, insetRight, density, rtl),
+                    0f, 0f, 0f, 0f);
+        }
+
+        public NavigationFit(int left, int right, NavigationRegion region,
+                             float barCenterY, float actionCenterY, float barHeight, float actionHeight) {
+            this(region.width, left, right, region.left, region.right,
+                    barCenterY, actionCenterY, barHeight, actionHeight);
         }
 
         /** Fits the pill between the measured floating actions instead of guessed dp margins. */
         public NavigationFit(int width, int left, int right, float availableLeft, float availableRight,
-                             float barCenterY, float actionCenterY) {
+                             float barCenterY, float actionCenterY, float barHeight, float actionHeight) {
+            availableLeft = Math.max(0f, availableLeft);
+            availableRight = Math.min(width, availableRight);
             float size = right - left;
             if (size <= 0f) {
                 scale = 1f;
+                scaleX = 1f;
+                scaleY = barHeight > 0f && actionHeight > 0f ? actionHeight / barHeight : 1f;
                 offset = 0f;
                 offsetY = actionCenterY - barCenterY;
+                clearsActions = false;
                 return;
             }
             float fitted = Math.min(size, Math.max(1f, availableRight - availableLeft));
             scale = fitted / size;
+            scaleX = scale;
+            scaleY = barHeight > 0f && actionHeight > 0f ? actionHeight / barHeight : 1f;
             offset = Math.max(availableLeft, Math.min(left, availableRight - fitted))
                     + (fitted - size) / 2f - left;
             offsetY = actionCenterY - barCenterY;
+            float center = (left + right) / 2f + offset;
+            float halfWidth = size * scaleX / 2f;
+            clearsActions = center - halfWidth >= availableLeft - 0.001f
+                    && center + halfWidth <= availableRight + 0.001f;
+        }
+
+        /** Compatibility constructor for callers that only need horizontal fitting. */
+        public NavigationFit(int width, int left, int right, float availableLeft, float availableRight,
+                             float barCenterY, float actionCenterY) {
+            this(width, left, right, availableLeft, availableRight,
+                    barCenterY, actionCenterY, 0f, 0f);
         }
     }
 

@@ -27,9 +27,14 @@ public final class WindowLayout {
     public static Context forWindow(Context base) {
         // Android derives orientation from rounded dp sizes. A one-pixel difference can
         // disappear there. Override just this activity's orientation in that case.
-        int orientation = wide(base) ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
+        boolean useTabletLayout = wide(base);
+        // Compose can build the floating app bar before the first View layout pass. Set the
+        // bypass while MainActivity is still attaching its window so Share and the other
+        // option buttons are not removed by Apple's stale pre-fit collision check.
+        topNavigationNeedsCollisionBypass = useTabletLayout;
+        int orientation = useTabletLayout
+                ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
         Configuration current = base.getResources().getConfiguration();
-        topNavigationNeedsCollisionBypass = false;
         if (orientation == current.orientation) return base;
         Configuration override = new Configuration();
         override.setTo(current);
@@ -39,8 +44,8 @@ public final class WindowLayout {
 
     /**
      * Apple hides an action when its measured toolbar rectangle intersects the top tabs.
-     * The fitted split-window row is already kept clear of that toolbar, so the stale
-     * Compose intersection must be ignored only while a real fit is active.
+     * The fitted split-window row is already kept clear of that toolbar, so ignore the
+     * stale Compose intersection while a real fit is active.
      */
     @SuppressWarnings("unused")
     public static Object filterTopNavTabsCoordinates(Object coordinates) {
@@ -65,8 +70,9 @@ public final class WindowLayout {
             Insets safe = window == null ? Insets.NONE
                     : window.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             float density = row.getResources().getDisplayMetrics().density;
-            float left = safe.left;
-            float right = root.getWidth() - safe.right;
+            SplitControlsPolicy.NavigationRegion region = new SplitControlsPolicy.NavigationRegion(
+                    root.getWidth(), safe.left, safe.right, density,
+                    row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
             int[] rootLocation = new int[2];
             int[] rowLocation = new int[2];
             int[] barLocation = new int[2];
@@ -77,74 +83,44 @@ public final class WindowLayout {
             float barRight = barLeft + bar.getWidth();
             float barCenterY = barLocation[1] - rootLocation[1] + bar.getHeight() / 2f;
             float actionCenterY = barCenterY;
-            View actionBar = actionBarId == 0 ? null : findVisible(root, actionBarId);
+            View actionBar = actionBarId == 0 ? null : findVisibleDescendants(root, actionBarId).stream()
+                    .findFirst().orElse(null);
             List<View> actions = actionBar == null || optionBlurId == 0
                     ? List.of() : findVisibleDescendants(actionBar, optionBlurId);
+            float actionHeight = 0f;
             if (!actions.isEmpty()) {
-                float center = root.getWidth() / 2f;
                 float centerSum = 0f;
-                boolean hasLeftAction = false;
-                boolean hasRightAction = false;
+                int[] location = new int[2];
                 for (View action : actions) {
-                    int[] location = new int[2];
                     action.getLocationOnScreen(location);
-                    float actionLeft = location[0] - rootLocation[0];
-                    float actionRight = actionLeft + action.getWidth() * action.getScaleX();
-                    float actionCenter = (actionLeft + actionRight) * 0.5f;
-                    if (actionCenter < center) {
-                        left = Math.max(left, actionRight);
-                        hasLeftAction = true;
-                    } else {
-                        right = Math.min(right, actionLeft);
-                        hasRightAction = true;
-                    }
-                    centerSum += location[1] - rootLocation[1] + action.getHeight() * action.getScaleY() / 2f;
+                    float start = location[0] - rootLocation[0];
+                    float end = start + action.getWidth() * action.getScaleX();
+                    region.includeAction(Math.min(start, end), Math.max(start, end));
+                    float height = action.getHeight() * action.getScaleY();
+                    centerSum += location[1] - rootLocation[1] + height / 2f;
+                    actionHeight += Math.abs(height);
                 }
-                float gap = 8f * density;
-                if (hasLeftAction) left += gap;
-                if (hasRightAction) right -= gap;
                 actionCenterY = centerSum / actions.size();
+                actionHeight /= actions.size();
             }
-            SplitControlsPolicy.NavigationFit layout;
-            if (right > left) {
-                layout = new SplitControlsPolicy.NavigationFit(
-                        root.getWidth(), Math.round(barLeft), Math.round(barRight), left, right,
-                        barCenterY, actionCenterY);
-            } else {
-                layout = new SplitControlsPolicy.NavigationFit(
-                        root.getWidth(), Math.round(barLeft), Math.round(barRight), safe.left, safe.right,
-                        density, row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
-            }
+            SplitControlsPolicy.NavigationFit layout = new SplitControlsPolicy.NavigationFit(
+                    Math.round(barLeft), Math.round(barRight), region,
+                    barCenterY, actionCenterY, bar.getHeight(), actionHeight);
             row.setPivotX(barLocation[0] - rowLocation[0] + bar.getWidth() * 0.5f);
             row.setPivotY(barLocation[1] - rowLocation[1] + bar.getHeight() * 0.5f);
-            row.setScaleX(layout.scale);
-            row.setScaleY(layout.scale);
+            row.setScaleX(layout.scaleX);
+            row.setScaleY(layout.scaleY);
             row.setTranslationX(layout.offset);
             row.setTranslationY(layout.offsetY);
-            topNavigationNeedsCollisionBypass = actions.size() > 0
-                    && (Math.abs(layout.scale - 1f) > 0.001f
-                    || Math.abs(layout.offset) > 1f
-                    || Math.abs(layout.offsetY) > 1f);
+            // Compose still tests the unscaled row. A missing Share must be able to return
+            // even when the fitted pill no longer needs a translation after a resize.
+            topNavigationNeedsCollisionBypass = layout.clearsActions;
         };
         root.addOnLayoutChangeListener(fit);
         bar.addOnLayoutChangeListener(fit);
-        View actionBar = actionBarId == 0 ? null : findVisible(root, actionBarId);
-        if (actionBar != null) actionBar.addOnLayoutChangeListener(fit);
         root.getViewTreeObserver().addOnGlobalLayoutListener(() ->
                 fit.onLayoutChange(root, root.getLeft(), root.getTop(), root.getRight(), root.getBottom(), 0, 0, 0, 0));
         fit.onLayoutChange(root, root.getLeft(), root.getTop(), root.getRight(), root.getBottom(), 0, 0, 0, 0);
-    }
-
-    private static View findVisible(View root, int id) {
-        if (root.getVisibility() != View.VISIBLE || root.getWidth() <= 0 || root.getHeight() <= 0) return null;
-        if (root.getId() == id) return root;
-        if (root instanceof ViewGroup group) {
-            for (int i = group.getChildCount() - 1; i >= 0; i--) {
-                View found = findVisible(group.getChildAt(i), id);
-                if (found != null) return found;
-            }
-        }
-        return null;
     }
 
     private static List<View> findVisibleDescendants(View root, int id) {

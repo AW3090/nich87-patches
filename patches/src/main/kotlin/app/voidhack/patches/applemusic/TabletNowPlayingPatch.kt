@@ -489,8 +489,7 @@ private fun Element.groupTopNavigation() {
     val blur = children().single { it.id() == "top_nav_blur" }
     val tabs = children().single { it.id() == "top_nav_tabs" }
     val row = ownerDocument.createElement("androidx.constraintlayout.widget.ConstraintLayout")
-    // Measure at Apple's original minimum tablet width so Compose doesn't truncate
-    // the last item before the entire row is fitted to a narrow window.
+    // Measure all tabs before fitting the row between the separate floating actions.
     row.width("0dp")
     row.height("wrap_content")
     row.constraint("Width_min", "600dp")
@@ -501,6 +500,12 @@ private fun Element.groupTopNavigation() {
     insertBefore(row, tabs)
     row.appendChild(blur)
     row.appendChild(tabs)
+}
+
+private fun org.w3c.dom.Document.adaptiveCollectionHeader() {
+    renameNode(documentElement, null, ADAPTIVE_COLLECTION_HEADER)
+    documentElement.android("clipChildren", "false")
+    documentElement.android("clipToPadding", "false")
 }
 
 // Keep Apple's complete 830dp binding. The five transport buttons share 40% of the
@@ -545,11 +550,42 @@ private val tabletNowPlayingResources = resourcePatch {
         variant("constraint_player_media_controls", "layout/voidhack_compact_lyrics_controls") { phoneControls(true) }
         variant("constraint_player_media_controls", "layout/voidhack_tablet_song_controls", Element::tabletSongControls)
         variant("music_player", "$PHONE_LAYOUT/music_player", Element::phonePlayer)
-        for (path in decode("res/layout-w600dp/*collection_page_header.xml")) {
-            document(path).use { header ->
-                header.renameNode(header.documentElement, null, ADAPTIVE_COLLECTION_HEADER)
-                header.documentElement.android("clipChildren", "false")
-                header.documentElement.android("clipToPadding", "false")
+        // The tablet album header is selected by width. A narrow landscape window can lose
+        // the w600dp variant, so provide that same header in layout-land and scale it to the
+        // available window. Keep the full-bleed uber header on Apple's own layout path.
+        // Apple renamed this binding between 7.0.x and 7.1.x. Resolve the actual
+        // w600dp resource instead of assuming the 7.1 filename.
+        val headerNames = setOf("epoxy_layout_collection_page_header.xml", "ep_collection_page_header.xml")
+        val tabletHeaderPath = decode("res/layout-w600dp*/*collection_page_header.xml")
+            .singleOrNull { it.substringAfterLast('/') in headerNames }
+            ?: error("Expected one w600dp collection header for Apple Music")
+        val collectionHeader = tabletHeaderPath.substringAfterLast('/')
+        val tabletHeader = get(tabletHeaderPath, false)
+        document(tabletHeaderPath).use { it.adaptiveCollectionHeader() }
+        val landscapeHeaderPath = "res/layout-land/$collectionHeader"
+        val landscapeHeader = get(landscapeHeaderPath, false)
+        landscapeHeader.parentFile.mkdirs()
+        tabletHeader.copyTo(landscapeHeader, overwrite = true)
+        document(landscapeHeaderPath).use { it.adaptiveCollectionHeader() }
+
+        // layout-land now hosts the tablet collection header even below 600dp. Preserve the
+        // tablet cover and header spacing after the w600dp resource qualifier stops matching.
+        val landscapeDimens = get("res/values-land/dimens.xml", false)
+        landscapeDimens.parentFile.mkdirs()
+        if (!landscapeDimens.isFile) landscapeDimens.writeText("<resources/>")
+        document("res/values-land/dimens.xml").use { dimens ->
+            for ((name, value) in mapOf(
+                "header_bottom_margin" to "48dp",
+                "header_non_uber_cover_art_margin_top" to "14dp",
+                "header_non_uber_cover_art_size" to "300dp",
+            )) {
+                dimens.documentElement.children()
+                    .filter { it.getAttribute("name") == name }
+                    .forEach { dimens.documentElement.removeChild(it) }
+                val dimen = dimens.createElement("dimen")
+                dimen.setAttribute("name", name)
+                dimen.textContent = value
+                dimens.documentElement.appendChild(dimen)
             }
         }
         variant("fragment_player_main", "layout-land/fragment_player_main") {
