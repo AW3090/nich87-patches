@@ -1,3 +1,9 @@
+## [1.14.0-dev.10](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.9...v1.14.0-dev.10) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* fit tablet navigation and album headers in split windows ([1912243](https://github.com/Nich87/nich87-patches/commit/1912243e806df940b7a74153cbafec763dbf3405))
+
 ## [1.14.0-dev.9](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.8...v1.14.0-dev.9) (2026-12-21)
 
 ### 🐛 Bug Fixes
