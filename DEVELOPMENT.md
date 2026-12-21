@@ -278,6 +278,15 @@ Either patch can be installed standalone or together. When both are installed,
 sub-menus for **Local lyrics** and **LRCLIB**. Turning LRCLIB off stops its
 lookups and prefetches. Local lyrics work offline.
 
+### Keep playback controls visible in lyrics
+
+Select the standalone `Keep playback controls visible in lyrics` patch, then turn on
+**Lyrics settings → Keep playback controls visible**. The switch defaults to off.
+When enabled, the seek bar and playback buttons stay visible while lyrics play
+and scroll. Up Next, the embedded landscape preview and split-view controls
+retain their usual behavior. The switch works with Apple Music lyrics alone
+and with either external lyrics provider.
+
 ### Lyrics frame rate limit
 
 Select the standalone `Lyrics frame rate limit` patch and choose **60 fps** or
