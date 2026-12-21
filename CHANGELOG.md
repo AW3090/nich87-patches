@@ -1,3 +1,9 @@
+## [1.14.0-dev.12](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.11...v1.14.0-dev.12) (2026-12-21)
+
+### ✨ New Features
+
+* add a toggle to keep Apple Music playback controls visible in lyrics ([3329c02](https://github.com/Nich87/nich87-patches/commit/3329c022de17b54cf552a9678daee669fe78ea8a)), closes [#64](https://github.com/Nich87/nich87-patches/issues/64)
+
 ## [1.14.0-dev.11](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.10...v1.14.0-dev.11) (2026-12-21)
 
 ### 🐛 Bug Fixes
