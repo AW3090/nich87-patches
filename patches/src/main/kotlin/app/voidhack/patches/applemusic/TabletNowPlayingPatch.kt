@@ -14,6 +14,7 @@ import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -33,7 +34,7 @@ private const val ROW_MARGIN = "${SPLIT_DIMEN}controls_bottom_margin"
 private const val NATIVE_LYRIC_TEXT = "com.apple.android.music.common.views.CustomTextView"
 private const val TABLET_LYRIC_TEXT = "app.voidhack.extension.applemusic.tablet.TabletLyricTextView"
 private const val PHONE_LAYOUT = "layout-land"
-private const val WINDOW_LAYOUT = "Lapp/voidhack/extension/applemusic/tablet/WindowLayout;"
+internal const val WINDOW_LAYOUT = "Lapp/voidhack/extension/applemusic/tablet/WindowLayout;"
 private const val PHONE_LYRICS_CONTROLS = "@layout/voidhack_compact_lyrics_controls"
 private const val TABLET_SONG_CONTROLS = "@layout/voidhack_tablet_song_controls"
 private const val ADAPTIVE_COLLECTION_HEADER =
@@ -551,7 +552,7 @@ private val tabletNowPlayingResources = resourcePatch {
         variant("constraint_player_media_controls", "layout/voidhack_tablet_song_controls", Element::tabletSongControls)
         variant("music_player", "$PHONE_LAYOUT/music_player", Element::phonePlayer)
         // The tablet album header is selected by width. A narrow landscape window can lose
-        // the w600dp variant, so provide that same header in layout-land and scale it to the
+        // the w600dp variant, so provide that same header in layout-land and fit it to the
         // available window. Keep the full-bleed uber header on Apple's own layout path.
         // Apple renamed this binding between 7.0.x and 7.1.x. Resolve the actual
         // w600dp resource instead of assuming the 7.1 filename.
@@ -788,6 +789,84 @@ private val tabletNowPlayingResources = resourcePatch {
     }
 }
 
+// The coordinate getter also drives Library's New Playlist action. Follow the toolbar's
+// remembered state through its full-row constructor to the option-position callback.
+private fun BytecodePatchContext.keepTopNavActions() {
+    val navModel = "Lcom/apple/android/music/common/NavTabsViewModel;"
+    val getter = classDefBy(navModel).methods.single {
+        it.name == "getTopNavTabsCoordinates" && it.parameterTypes.isEmpty()
+    }
+    val coordinates = getter.returnType
+    fun Instruction.call() = (this as? ReferenceInstruction)?.reference as? MethodReference
+    fun MethodReference.isLambda(arity: Int) = name == "invoke" && returnType == "Ljava/lang/Object;" &&
+        parameterTypes.size == arity && parameterTypes.all { it == "Ljava/lang/Object;" }
+
+    val readers = mutableListOf<String>()
+    classDefForEach { owner ->
+        if (owner.fields.any { it.type == navModel } && owner.methods.any { method ->
+                method.isLambda(2) && method.implementation?.instructions?.any { it.call() == getter } == true
+            }) readers += owner.type
+    }
+    val reader = mutableClassDefBy(readers.single()).methods.single { it.isLambda(2) }
+    val code = reader.instructions.toList()
+    val start = code.indexOfFirst { it.call() == getter }
+    val reads = (start + 1 until code.size - 4).filter { i ->
+        code[i].call()?.name == "getValue" && code[i + 1].opcode == Opcode.MOVE_RESULT_OBJECT &&
+            code[i + 2].opcode == Opcode.CHECK_CAST &&
+            (code[i + 2] as ReferenceInstruction).reference.toString() == "Ljava/lang/Boolean;" &&
+            code[i + 3].call()?.name == "booleanValue" && code[i + 4].opcode == Opcode.MOVE_RESULT
+    }
+    // Compose reads hasOverlap both for remember's key and to select full row vs More.
+    check(reads.size == 2 && reads.map { (code[it] as FiveRegisterInstruction).registerC }.distinct().size == 1)
+    val fullRow = code.drop(reads.last() + 5).mapNotNull { it.call() }.single {
+        it.name == "<init>" && it.parameterTypes.firstOrNull() == "Ljava/util/List;" &&
+            it.parameterTypes.dropLast(1).lastOrNull() == coordinates
+    }
+    val state = fullRow.parameterTypes.last().toString()
+    val row = classDefBy(fullRow.definingClass).methods.single { it.isLambda(3) }
+    val callback = checkNotNull(row.implementation).instructions.mapNotNull { it.call() }.single {
+        it.name == "<init>" && it.parameterTypes.takeLast(3) == listOf("I", coordinates, state)
+    }
+    val writer = mutableClassDefBy(callback.definingClass).methods.single { it.isLambda(1) }
+    val body = writer.instructions.toList()
+    // 7.0.1–7.0.3 merge an unrelated popup callback into this lambda. Match inside
+    // the index-zero branch, where two LayoutCoordinates become intersecting Rects.
+    val attached = body.indexOfFirst {
+        val method = it.call()
+        method?.definingClass == coordinates && method.parameterTypes.isEmpty() && method.returnType == "Z"
+    }
+    check(attached > 0 && body.take(attached).any { it.opcode == Opcode.IF_NEZ })
+    val box = (attached + 2 until body.size - 1).single { i ->
+        val overlaps = body[i - 2].call()
+        overlaps?.returnType == "Z" && overlaps.parameterTypes == listOf(overlaps.definingClass) &&
+            body[i - 1].opcode == Opcode.MOVE_RESULT &&
+            body[i].call()?.toString() == "Ljava/lang/Boolean;->valueOf(Z)Ljava/lang/Boolean;" &&
+            body[i + 1].opcode == Opcode.MOVE_RESULT_OBJECT
+    }
+    val rect = checkNotNull(body[box - 2].call()).definingClass
+    check(body.subList(attached, box).count {
+        val method = it.call()
+        method?.returnType == rect && method.parameterTypes == listOf("J", "J")
+    } == 2)
+    val boxed = (body[box + 1] as OneRegisterInstruction).registerA
+    check(body.drop(box + 2).take(3).any {
+        val method = it.call()
+        method?.definingClass == state && method.name == "setValue" &&
+            method.parameterTypes == listOf("Ljava/lang/Object;") && (it as FiveRegisterInstruction).registerD == boxed
+    })
+    writer.addInstructions(box + 2, """
+        invoke-static/range {v$boxed .. v$boxed}, $WINDOW_LAYOUT->filterTopNavOverlap(Ljava/lang/Object;)Ljava/lang/Object;
+        move-result-object v$boxed
+    """)
+    for (i in reads.asReversed()) {
+        val reg = (code[i + 4] as OneRegisterInstruction).registerA
+        reader.addInstructions(i + 5, """
+            invoke-static/range {v$reg .. v$reg}, $WINDOW_LAYOUT->filterTopNavOverlapState(Z)Z
+            move-result v$reg
+        """)
+    }
+}
+
 @Suppress("unused")
 val tabletNowPlayingPatch = bytecodePatch(
     name = "Tablet split-view Now Playing",
@@ -797,28 +876,9 @@ val tabletNowPlayingPatch = bytecodePatch(
     compatibleWith(appleMusicCompatibility)
     execute {
         enableLyricsFeature("landscapeLyricSize")
-        val navTabsViewModel = mutableClassDefBy("Lcom/apple/android/music/common/NavTabsViewModel;")
-        val topNavCoordinates = navTabsViewModel.methods.single {
-            it.name == "getTopNavTabsCoordinates" && it.parameterTypes.isEmpty()
-        }
-        val topNavInstructions = topNavCoordinates.instructions.toList()
-        val castIndex = topNavInstructions.indexOfFirst { instruction ->
-            instruction.opcode == Opcode.CHECK_CAST &&
-                ((instruction as ReferenceInstruction).reference as TypeReference).type == topNavCoordinates.returnType
-        }
-        check(castIndex > 0) { "TopNav coordinates getter cast not found" }
-        val resultIndex = (castIndex - 1 downTo 0).first { topNavInstructions[it].opcode == Opcode.MOVE_RESULT_OBJECT }
-        val resultRegister = (topNavInstructions[resultIndex] as OneRegisterInstruction).registerA
-        val registerCount = checkNotNull(topNavCoordinates.implementation).registerCount
-        val parameterRegisters = 1 + topNavCoordinates.parameterTypes.sumOf { if (it == "J" || it == "D") 2 else 1 }
-        val parameterStart = registerCount - parameterRegisters
-        check(resultRegister >= parameterStart) { "TopNav coordinates result is not in a parameter register" }
-        val resultName = "p${resultRegister - parameterStart}"
-        topNavCoordinates.addInstructions(
-            resultIndex + 1,
-            "invoke-static {$resultName}, $WINDOW_LAYOUT->filterTopNavTabsCoordinates(Ljava/lang/Object;)Ljava/lang/Object;\n" +
-                "move-result-object $resultName",
-        )
+        keepTopNavActions()
+        fitTopNavPadding()
+        fitCollectionHeader()
         val activity = mutableClassDefBy("Lcom/apple/android/music/common/MainActivity;")
         val activityCreate = activity.methods.single {
             it.name == "onCreate" && it.parameterTypes == listOf("Landroid/os/Bundle;")

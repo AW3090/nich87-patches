@@ -1,46 +1,31 @@
 package app.voidhack.extension.applemusic.tablet;
 
 import android.content.Context;
-import android.graphics.Canvas;
 import android.graphics.Insets;
-import android.graphics.Matrix;
 import android.util.AttributeSet;
-import android.view.MotionEvent;
+import android.util.TypedValue;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.widget.TextView;
 
 import androidx.constraintlayout.widget.ConstraintLayout;
+import androidx.constraintlayout.widget.Guideline;
+import androidx.recyclerview.widget.RecyclerView;
 
-/**
- * Keeps the fixed-width tablet collection header usable in a narrow split window.
- *
- * Apple Music's w600dp header reserves a 300dp cover and a 160dp play button. The
- * resulting layout needs about 684dp before the title and action group can coexist.
- * ConstraintLayout still solves the original geometry at that width, while this
- * wrapper scales the solved tree into the actual window. Scaling during dispatch
- * keeps text, artwork and action buttons aligned, and the inverse event transform
- * keeps the native binding click targets in the same places as the pixels.
- */
+/** Adapts the stock side-by-side collection binding without changing its touch coordinates. */
 public final class AdaptiveCollectionHeader extends ConstraintLayout {
-    // 300dp artwork + 32dp gutter + 288dp action group + 32dp trailing margin.
-    // Measuring at this width keeps the title and playback actions intact before the
-    // complete header is uniformly fitted to a split window.
-    private static final float DESIGN_WIDTH_DP = 684f;
-
-    private final Matrix inverseTouch = new Matrix();
-    private float contentScale = 1f;
-    private int contentWidth;
     private final int[] location = new int[2];
-    private int miniPlayerId = View.NO_ID;
-    private int miniBlurId;
     private int viewportHeight;
+    private boolean adapted;
+    private WindowLayout.MiniPlayer mini;
+    private Guideline begin, top;
+    private View art, gutter, bottom, shuffle, play, action, captionRow, socialBadges;
+    private TextView title, artist, caption, description;
 
-    // RecyclerView can measure a detached header. Retain the settled bounds for the next
-    // measure even if the list temporarily detaches the header during that pass.
     private final ViewTreeObserver.OnGlobalLayoutListener checkViewport = () -> {
-        if (contentWidth <= 0) return;
         int height = visibleViewportHeight();
         if (height != viewportHeight) {
             viewportHeight = height;
@@ -50,14 +35,35 @@ public final class AdaptiveCollectionHeader extends ConstraintLayout {
 
     public AdaptiveCollectionHeader(Context context, AttributeSet attrs) {
         super(context, attrs);
-        setClipChildren(false);
-        setClipToPadding(false);
     }
 
     public AdaptiveCollectionHeader(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        setClipChildren(false);
-        setClipToPadding(false);
+    }
+
+    private int id(String name) {
+        return getResources().getIdentifier(name, "id", getContext().getPackageName());
+    }
+
+    @Override protected void onFinishInflate() {
+        super.onFinishInflate();
+        mini = new WindowLayout.MiniPlayer(getContext());
+        begin = findViewById(id("cover_art_begin"));
+        top = findViewById(id("cover_art_top"));
+        art = findViewById(id("image_view_shadow_container"));
+        gutter = findViewById(id("gutter"));
+        bottom = findViewById(id("bottom_margin"));
+        title = findViewById(id("collection_header_title"));
+        artist = findViewById(id("collection_header_artist"));
+        captionRow = findViewById(id("caption_and_audio_badges_flexbox"));
+        socialBadges = findViewById(id("social_badges_container"));
+        caption = findViewById(id("collection_header_caption"));
+        description = findViewById(id("collection_header_desc"));
+        // The hidden search-mode group reuses the same IDs.
+        View buttons = findViewById(id("playback_buttons"));
+        shuffle = buttons.findViewById(id("button_shuffle"));
+        play = buttons.findViewById(id("button_play"));
+        action = buttons.findViewById(id("button_action"));
     }
 
     @Override protected void onAttachedToWindow() {
@@ -70,34 +76,143 @@ public final class AdaptiveCollectionHeader extends ConstraintLayout {
         super.onDetachedFromWindow();
     }
 
-    @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        int mode = MeasureSpec.getMode(widthSpec);
-        int available = MeasureSpec.getSize(widthSpec);
-        if (mode == MeasureSpec.UNSPECIFIED || available <= 0) {
-            contentScale = 1f;
-            contentWidth = 0;
-            super.onMeasure(widthSpec, heightSpec);
-            return;
-        }
+    // Keep the binding's unkeyed tag and the controller's animated root height untouched.
+    private static final class Stock {
+        final int width, height, start, end, top, bottom, lines;
+        final float textSize;
+        int visibility = -1;
 
-        float density = getResources().getDisplayMetrics().density;
-        int designWidth = Math.max(available, Math.round(DESIGN_WIDTH_DP * density));
-        float widthScale = available / (float) designWidth;
-        contentWidth = designWidth;
-        int virtualWidthSpec = MeasureSpec.makeMeasureSpec(designWidth, MeasureSpec.EXACTLY);
-        int heightMode = MeasureSpec.getMode(heightSpec);
-        int virtualHeightSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-        super.onMeasure(virtualWidthSpec, virtualHeightSpec);
-        int virtualHeight = getMeasuredHeight();
-        if (viewportHeight == 0) viewportHeight = visibleViewportHeight();
-        int heightLimit = heightMode == MeasureSpec.UNSPECIFIED
-                ? viewportHeight : Math.min(viewportHeight, MeasureSpec.getSize(heightSpec));
-        contentScale = virtualHeight > 0 && heightLimit > 0
-                ? Math.min(widthScale, heightLimit / (float) virtualHeight) : widthScale;
-        int scaledHeight = Math.max(1, Math.round(virtualHeight * contentScale));
-        int resolvedWidth = resolveSize(available, widthSpec);
-        int resolvedHeight = resolveSize(scaledHeight, heightSpec);
-        setMeasuredDimension(resolvedWidth, resolvedHeight);
+        Stock(View view) {
+            ViewGroup.MarginLayoutParams p = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+            width = p.width;
+            height = p.height;
+            start = p.getMarginStart();
+            end = p.getMarginEnd();
+            top = p.topMargin;
+            bottom = p.bottomMargin;
+            lines = view instanceof TextView text ? text.getMaxLines() : 0;
+            textSize = view instanceof TextView text ? text.getTextSize() : 0;
+        }
+    }
+
+    private Stock stock(View view) {
+        if (view.getTag(getId()) instanceof Stock saved) return saved;
+        Stock saved = new Stock(view);
+        view.setTag(getId(), saved);
+        return saved;
+    }
+
+    private int px(float dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
+    }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        int width = MeasureSpec.getSize(widthSpec);
+        if (width > 0 && getLayoutParams() instanceof ViewGroup.MarginLayoutParams params) {
+            if (viewportHeight == 0) viewportHeight = visibleViewportHeight();
+            float density = getResources().getDisplayMetrics().density;
+            // RecyclerView has already subtracted the end margin from the width spec.
+            int total = width + params.getMarginEnd();
+            SplitControlsPolicy.HeaderFit fit = new SplitControlsPolicy.HeaderFit(
+                    WindowLayout.wide(getContext()), total / density, viewportHeight / density);
+            if (!fit.compact && !adapted) {
+                super.onMeasure(widthSpec, heightSpec);
+                return;
+            }
+            adapted = fit.compact;
+            Stock root = stock(this);
+            int edge = fit.compact ? px(fit.edge) : root.end;
+            if (params.getMarginEnd() != edge) {
+                params.setMarginEnd(edge);
+                setLayoutParams(params);
+            }
+            begin.setGuidelineBegin(fit.compact ? edge : stock(gutter).width);
+            top.setGuidelineBegin(fit.compact ? px(fit.top) : getResources().getDimensionPixelSize(
+                    getResources().getIdentifier("header_non_uber_cover_art_margin_top", "dimen",
+                            getContext().getPackageName())));
+            size(art, fit.compact, px(fit.artwork), px(fit.artwork));
+            size(gutter, fit.compact, edge, stock(gutter).height);
+            size(bottom, fit.compact, stock(bottom).width, px(fit.bottom));
+            int column = total - 3 * edge - px(fit.artwork);
+            int diameter = px(fit.button), gap = px(fit.gap);
+            boolean narrow = fit.compact && (column < px(288) || fit.button < 48);
+            button(shuffle, narrow, diameter, diameter, 0, gap);
+            button(action, narrow, diameter, diameter, gap, 0);
+            button(play, narrow, Math.min(px(160), Math.max(1, column - 2 * diameter - 4 * gap)),
+                    diameter, gap, gap);
+            text(title, fit, fit.metadata < 100 ? 1 : 2, 19);
+            text(artist, fit, 1, 16);
+            text(caption, fit, 1, 12);
+            text(description, fit, 1, 13);
+            // Keep whole lines. Drop optional rows before they displace the action row.
+            boolean titleOnly = fit.compact && fit.metadata < 50;
+            collapse(artist, titleOnly);
+            collapse(socialBadges, titleOnly);
+            collapse(captionRow, fit.compact && fit.metadata < 74);
+            collapse(description, fit.hideDescription);
+            margins(artist, fit.compact, 1, 0);
+            margins(captionRow, fit.compact, 2, 0);
+            margins(description, fit.compact, 4, 4);
+            // Large fonts and wrapped audio badges can exceed the nominal line heights.
+            // Bound the measured stack without changing the controller's root layout params.
+            if (fit.compact && MeasureSpec.getMode(heightSpec) == MeasureSpec.UNSPECIFIED) {
+                heightSpec = MeasureSpec.makeMeasureSpec(viewportHeight, MeasureSpec.AT_MOST);
+            }
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
+    private void collapse(View view, boolean hide) {
+        Stock saved = stock(view);
+        if (hide && view.getVisibility() != GONE) {
+            saved.visibility = view.getVisibility();
+            view.setVisibility(GONE);
+        } else if (!hide && saved.visibility != -1) {
+            view.setVisibility(saved.visibility);
+            saved.visibility = -1;
+        }
+    }
+
+    private void margins(View view, boolean compact, int topDp, int bottomDp) {
+        Stock saved = stock(view);
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+        int above = compact ? px(topDp) : saved.top;
+        int below = compact ? px(bottomDp) : saved.bottom;
+        if (lp.topMargin == above && lp.bottomMargin == below) return;
+        lp.topMargin = above;
+        lp.bottomMargin = below;
+        view.setLayoutParams(lp);
+    }
+
+    private void size(View view, boolean compact, int width, int height) {
+        Stock saved = stock(view);
+        ViewGroup.LayoutParams lp = view.getLayoutParams();
+        int w = compact ? width : saved.width;
+        int h = compact ? height : saved.height;
+        if (lp.width == w && lp.height == h) return;
+        lp.width = w;
+        lp.height = h;
+        view.setLayoutParams(lp);
+    }
+
+    private void button(View view, boolean narrow, int width, int height, int start, int end) {
+        size(view, narrow, width, height);
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+        int s = narrow ? start : stock(view).start;
+        int e = narrow ? end : stock(view).end;
+        if (lp.getMarginStart() == s && lp.getMarginEnd() == e) return;
+        lp.setMarginStart(s);
+        lp.setMarginEnd(e);
+        view.setLayoutParams(lp);
+    }
+
+    private void text(TextView text, SplitControlsPolicy.HeaderFit fit, int lines, int maxSp) {
+        Stock saved = stock(text);
+        int max = fit.compact ? lines : saved.lines;
+        float size = fit.tightText ? Math.min(saved.textSize, TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, maxSp, getResources().getDisplayMetrics())) : saved.textSize;
+        if (text.getMaxLines() != max) text.setMaxLines(max);
+        if (Math.abs(text.getTextSize() - size) > .25f) text.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
     }
 
     private int visibleViewportHeight() {
@@ -105,55 +220,20 @@ public final class AdaptiveCollectionHeader extends ConstraintLayout {
         WindowInsets insets = getRootWindowInsets();
         Insets system = insets == null ? Insets.NONE
                 : insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-        if (root == this || root.getHeight() <= 0) {
-            WindowManager manager = getContext().getSystemService(WindowManager.class);
-            if (manager == null) return Integer.MAX_VALUE;
-            return Math.max(1, manager.getCurrentWindowMetrics().getBounds().height() - system.top - system.bottom);
+        int height = root == this || root.getHeight() <= 0
+                ? getContext().getSystemService(WindowManager.class).getCurrentWindowMetrics().getBounds().height()
+                : root.getHeight();
+        int listTop = 0;
+        int windowBottom = height - system.bottom;
+        // The list stays put while its header scrolls and PlaylistPageController animates.
+        for (View v = this; v.getParent() instanceof View parent; v = parent) {
+            if (parent instanceof RecyclerView && parent.getHeight() > 0) {
+                parent.getLocationInWindow(location);
+                listTop = location[1] + parent.getPaddingTop();
+                windowBottom = Math.min(windowBottom, location[1] + parent.getHeight());
+                break;
+            }
         }
-
-        getLocationInWindow(location);
-        int headerTop = location[1];
-        root.getLocationInWindow(location);
-        int windowTop = location[1] + system.top;
-        int windowBottom = location[1] + root.getHeight() - system.bottom;
-        if (miniPlayerId == View.NO_ID) {
-            String pkg = getContext().getPackageName();
-            miniPlayerId = getResources().getIdentifier("mini_player_content", "id", pkg);
-            miniBlurId = getResources().getIdentifier("mini_player_blur", "id", pkg);
-        }
-        // Liquid Glass hides the blur while leaving the actual mini-player controls visible.
-        int miniPlayerTop = Math.min(visibleTop(root, miniPlayerId), visibleTop(root, miniBlurId));
-        return SplitControlsPolicy.headerViewportHeight(windowTop, windowBottom, headerTop, miniPlayerTop);
-    }
-
-    private int visibleTop(View root, int id) {
-        View view = id == 0 ? null : root.findViewById(id);
-        if (view == null || !view.isShown() || view.getHeight() <= 0) return Integer.MAX_VALUE;
-        view.getLocationInWindow(location);
-        return location[1];
-    }
-
-    @Override protected void dispatchDraw(Canvas canvas) {
-        if (contentScale == 1f || contentWidth <= 0) {
-            super.dispatchDraw(canvas);
-            return;
-        }
-        int save = canvas.save();
-        canvas.scale(contentScale, contentScale);
-        super.dispatchDraw(canvas);
-        canvas.restoreToCount(save);
-    }
-
-    @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        if (contentScale == 1f || contentWidth <= 0) return super.dispatchTouchEvent(event);
-        MotionEvent transformed = MotionEvent.obtain(event);
-        inverseTouch.reset();
-        inverseTouch.setScale(1f / contentScale, 1f / contentScale);
-        transformed.transform(inverseTouch);
-        try {
-            return super.dispatchTouchEvent(transformed);
-        } finally {
-            transformed.recycle();
-        }
+        return SplitControlsPolicy.headerViewportHeight(system.top + px(64), windowBottom, listTop, mini.top(root));
     }
 }

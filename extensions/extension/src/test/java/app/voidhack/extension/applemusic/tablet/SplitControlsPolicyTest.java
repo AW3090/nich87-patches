@@ -25,7 +25,7 @@ public class SplitControlsPolicyTest {
 
         var shifted = new SplitControlsPolicy.NavigationFit(540, 90, 450, 0, 0, 1f, false);
         assertEquals(1f, shifted.scale, 0f);
-        assertEquals(-14f, shifted.offset, 0f);
+        assertEquals(-25f, shifted.offset, 0f);
     }
 
     @Test
@@ -40,8 +40,8 @@ public class SplitControlsPolicyTest {
                     float center = width * 0.5f + fit.offset;
                     float half = (right - left) * fit.scale * 0.5f;
                     assertTrue(fit.scale > 0 && fit.scale <= 1);
-                    assertTrue(center - half >= 12 + (rtl ? 104 : 56) * density - 0.01f);
-                    assertTrue(center + half <= width - 8 - (rtl ? 56 : 104) * density + 0.01f);
+                    assertTrue(center - half >= 12 + (rtl ? 106 : 56) * density - 0.01f);
+                    assertTrue(center + half <= width - 8 - (rtl ? 56 : 106) * density + 0.01f);
                 }
             }
         }
@@ -55,15 +55,15 @@ public class SplitControlsPolicyTest {
             region.includeAction(1112, 1256);
             var collapsed = new SplitControlsPolicy.NavigationFit(86, 1170, region, 84, 84, 144, 144);
             assertTrue(collapsed.clearsActions);
-            assertEquals(776f / 1084f, collapsed.scaleX, 1e-6f);
-            assertEquals(rtl ? 72f : -72f, collapsed.offset, 1e-6f);
+            assertEquals(770f / 1084f, collapsed.scale, 1e-6f);
+            assertEquals(rtl ? 75f : -75f, collapsed.offset, 1e-6f);
 
             region.includeAction(rtl ? 144 : 968, rtl ? 288 : 1112);
             var restored = new SplitControlsPolicy.NavigationFit(86, 1170, region, 84, 84, 144, 144);
-            assertEquals(collapsed.scaleX, restored.scaleX, 0f);
+            assertEquals(collapsed.scale, restored.scale, 0f);
             assertEquals(collapsed.offset, restored.offset, 0f);
             var wide = new SplitControlsPolicy.NavigationFit(1800, 358, 1442, 0, 0, 3f, rtl);
-            assertEquals(1f, wide.scaleX, 0f);
+            assertEquals(1f, wide.scale, 0f);
             assertEquals(0f, wide.offset, 0f);
             assertTrue(wide.clearsActions);
         }
@@ -75,13 +75,88 @@ public class SplitControlsPolicyTest {
         region.includeAction(20, 100);
         region.includeAction(450, 560);
         var fit = new SplitControlsPolicy.NavigationFit(50, 550, region, 32, 32, 48, 48);
-        assertEquals((442f - 108f) / 500f, fit.scaleX, 1e-6f);
+        assertEquals((442f - 108f) / 500f, fit.scale, 1e-6f);
         assertEquals(-25f, fit.offset, 1e-6f);
         assertTrue(fit.clearsActions);
 
         region.includeAction(50, 460);
         var blocked = new SplitControlsPolicy.NavigationFit(50, 550, region, 32, 32, 48, 48);
         assertFalse(blocked.clearsActions);
+    }
+
+    @Test
+    public void collectionHeadersKeepNativeButtonsAndArtworkInsideTheViewport() {
+        for (float width : new float[]{320, 390, 422, 432, 640, 720, 1102}) {
+            for (float height : new float[]{112, 150, 220, 340, 360, 420}) {
+                var header = new SplitControlsPolicy.HeaderFit(true, width, height);
+                assertTrue(header.artwork >= 88 && header.artwork <= 300);
+                assertTrue(header.top + header.artwork <= height);
+                assertTrue(header.play >= 84 && header.play <= 160);
+                assertTrue(header.button * 2 + header.play + 4 * header.gap <= header.column + .01f);
+                assertEquals(width, header.edge * 3 + header.artwork + header.column, .01f);
+                assertEquals(width < 720 || height < 362, header.compact);
+                if (!header.compact) {
+                    assertEquals(300, header.artwork, 0f);
+                    assertEquals(32, header.edge, 0f);
+                    assertEquals(160, header.play, 0f);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void shortViewportsReserveBothColumnsAboveThePlayer() {
+        for (float height : new float[]{76, 96, 112}) {
+            for (float width : new float[]{320, 422, 432, 640, 800}) {
+                var fit = new SplitControlsPolicy.HeaderFit(true, width, height);
+                assertTrue(fit.artwork >= 56);
+                if (height <= 96) assertTrue(fit.artwork < 88);
+                assertTrue(fit.top + fit.artwork + fit.bottom <= height);
+                assertTrue(fit.metadata >= 28);
+                assertTrue(fit.button <= 40);
+                assertTrue(fit.top + fit.metadata + fit.actionSpacing + fit.button + fit.bottom <= height);
+                assertTrue(fit.hideDescription);
+            }
+        }
+    }
+
+    @Test
+    public void showingAndDismissingThePlayerChangesTheSnapshotOnlyOnTransitions() {
+        int hidden = SplitControlsPolicy.headerViewportHeight(88, 220, 0, Integer.MAX_VALUE);
+        int shown = SplitControlsPolicy.headerViewportHeight(88, 220, 0, 220 - 48 - 8);
+        var original = new SplitControlsPolicy.HeaderFit(true, 432, hidden);
+        var playing = new SplitControlsPolicy.HeaderFit(true, 432, shown);
+        assertFalse(original.equals(playing));
+        assertTrue(playing.artwork < original.artwork);
+        assertTrue(playing.metadata < original.metadata);
+        assertEquals(playing, new SplitControlsPolicy.HeaderFit(true, 432, shown));
+        assertEquals(original, new SplitControlsPolicy.HeaderFit(true, 432, hidden));
+    }
+
+    @Test
+    public void portraitTabletHeadersKeepStockDimensionsEvenWithALimitedListHeight() {
+        for (int width : new int[]{600, 640, 719}) {
+            for (int height : new int[]{width, 900}) {
+                var fit = new SplitControlsPolicy.HeaderFit(
+                        SplitControlsPolicy.useTabletLayout(width, height), width, 150);
+                assertFalse(fit.compact);
+                assertFalse(fit.hideDescription);
+                assertFalse(fit.headerFirst);
+                assertEquals(300, fit.artwork, 0);
+                assertEquals(48, fit.button, 0);
+                assertEquals(32, fit.edge, 0);
+            }
+        }
+    }
+
+    @Test
+    public void navigationUsesOneScaleAndMatchesButtonDiameterWhenThereIsRoom() {
+        var fit = new SplitControlsPolicy.NavigationFit(1080, 140, 940, 140, 815, 140, 150, 120, 95);
+        assertEquals(95f / 120f, fit.scale, .0001f);
+        assertEquals(10, fit.offsetY, 0f);
+        assertEquals(-62.5f, fit.offset, 0f);
+        var constrained = new SplitControlsPolicy.NavigationFit(1080, 90, 990, 140, 815, 140, 150, 120, 95);
+        assertEquals(.75f, constrained.scale, .0001f);
     }
 
     @Test
@@ -96,17 +171,13 @@ public class SplitControlsPolicyTest {
     public void measuredNavigationFitTracksActualActionBoundsAndVerticalCenter() {
         var aligned = new SplitControlsPolicy.NavigationFit(
                 1000, 300, 700, 100, 900, 200, 212, 100, 80);
-        assertEquals(1f, aligned.scale, 0f);
-        assertEquals(1f, aligned.scaleX, 0f);
-        assertEquals(0.8f, aligned.scaleY, 0f);
+        assertEquals(0.8f, aligned.scale, 0f);
         assertEquals(0f, aligned.offset, 0f);
         assertEquals(12f, aligned.offsetY, 0f);
 
         var shifted = new SplitControlsPolicy.NavigationFit(
                 1000, 300, 700, 250, 550, 200, 188, 100, 120);
         assertEquals(0.75f, shifted.scale, 0f);
-        assertEquals(0.75f, shifted.scaleX, 0f);
-        assertEquals(1.2f, shifted.scaleY, 0f);
         assertEquals(-100f, shifted.offset, 0f);
         assertEquals(-12f, shifted.offsetY, 0f);
     }
