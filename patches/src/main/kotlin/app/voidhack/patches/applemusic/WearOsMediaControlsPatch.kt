@@ -1,15 +1,42 @@
 package app.voidhack.patches.applemusic
 
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
+import app.morphe.patcher.util.smali.ExternalLabel
+import com.android.tools.smali.dexlib2.Opcode
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 
 @Suppress("unused")
 val wearOsMediaControlsPatch = resourcePatch(
     name = "Fix Wear OS media controls",
-    description = "Lets Apple Music recognize watch companion apps with notification access for playback controls.",
+    description = "Lets watch companion apps with notification access control playback and select upcoming songs.",
 ) {
     compatibleWith(appleMusicCompatibility)
+
+    dependsOn(bytecodePatch {
+        execute {
+            val select = QueueSeek.method
+            val seek = mutableClassDefBy(select.definingClass).methods.single {
+                it.name == "seekTo" && it.parameterTypes == listOf("I", "J") && it.returnType == "V"
+            }
+            val end = seek.instructions.single()
+            check(end.opcode == Opcode.RETURN_VOID) { "Expected an empty indexed seek in ${seek.definingClass}" }
+
+            // Media3 controllers can select a row via seekTo(index, positionMs). Apple Music
+            // publishes the current song at row zero and resolves upcoming rows by queue ID.
+            seek.addInstructionsWithLabels(
+                0,
+                """
+                    if-lez p1, :done
+                    invoke-virtual {p0, p1}, $select
+                """,
+                ExternalLabel("done", end),
+            )
+        }
+    })
 
     execute {
         document("AndroidManifest.xml").use { it.addWatchControllerQueries() }

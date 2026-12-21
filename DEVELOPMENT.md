@@ -102,10 +102,18 @@ listener. Others, including the Galaxy Watch6 and Watch7 plugins, keep that
 listener private and export a companion device service. Apple Music still
 checks the caller's permissions and decides which commands the queue supports.
 
+Apple Music leaves Media3's `seekTo(index, positionMs)` empty. The patch routes
+selections of upcoming songs to Apple's `seekToDefaultPosition(index)`, which
+looks up the queue ID and plays the selected song from the start. The index
+belongs to the published queue, where row zero is the current song. The patch
+leaves row zero, in-track seeking and Android Auto's extra queue IDs alone.
+
 To verify, grant the watch companion notification access on the phone and
-play a track in the middle of an album. From the watch, pause, resume, skip
-forward, then immediately skip back. Check the playback state and track
-on the phone after each step.
+play track three of a five-track album. From the watch, tap track five in
+the queue and check that the phone switches directly to track five. Skip
+back, pause, resume and skip forward. Check the playback state and track
+on the phone after each step. With a Media3 controller, repeat the jump using
+`seekTo(2, 0L)` and `seekTo(2, C.TIME_UNSET)`, starting on track three each time.
 
 ### Mini-player previous button
 
