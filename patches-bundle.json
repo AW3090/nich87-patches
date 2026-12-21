@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-21T14:46:51",
-  "description": "## [1.14.0-dev.10](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.9...v1.14.0-dev.10) (2026-12-21)\n\n### 🐛 Bug Fixes\n\n* fit tablet navigation and album headers in split windows ([1912243](https://github.com/Nich87/nich87-patches/commit/1912243e806df940b7a74153cbafec763dbf3405))",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.10/patches-1.14.0-dev.10.mpp",
+  "created_at": "2026-12-21T22:38:30",
+  "description": "## [1.14.0-dev.11](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.10...v1.14.0-dev.11) (2026-12-21)\n\n### 🐛 Bug Fixes\n\n* align tablet top navigation, preserve share action, and scale collection headers ([16d2960](https://github.com/Nich87/nich87-patches/commit/16d296018fe1df417382c374e4b159489618e607))",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.11/patches-1.14.0-dev.11.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.10"
+  "version": "1.14.0-dev.11"
 }

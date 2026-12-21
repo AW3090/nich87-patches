@@ -1,3 +1,9 @@
+## [1.14.0-dev.11](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.10...v1.14.0-dev.11) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* align tablet top navigation, preserve share action, and scale collection headers ([16d2960](https://github.com/Nich87/nich87-patches/commit/16d296018fe1df417382c374e4b159489618e607))
+
 ## [1.14.0-dev.10](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.9...v1.14.0-dev.10) (2026-12-21)
 
 ### 🐛 Bug Fixes
