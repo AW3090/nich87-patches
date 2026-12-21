@@ -22,6 +22,7 @@ public final class SplitControlsPolicy {
     public static final class NavigationFit {
         public final float scale;
         public final float offset;
+        public final float offsetY;
 
         public NavigationFit(int width, int left, int right, int insetLeft, int insetRight,
                              float density, boolean rtl) {
@@ -29,9 +30,33 @@ public final class SplitControlsPolicy {
             float start = insetLeft + (rtl ? 104 : 56) * density;
             float end = width - insetRight - (rtl ? 56 : 104) * density;
             float size = right - left;
+            if (size <= 0f) {
+                scale = 1f;
+                offset = 0f;
+                offsetY = 0f;
+                return;
+            }
             float fitted = Math.min(size, Math.max(1f, end - start));
             scale = fitted / size;
             offset = Math.max(start, Math.min(left, end - fitted)) + (fitted - size) / 2f - left;
+            offsetY = 0f;
+        }
+
+        /** Fits the pill between the measured floating actions instead of guessed dp margins. */
+        public NavigationFit(int width, int left, int right, float availableLeft, float availableRight,
+                             float barCenterY, float actionCenterY) {
+            float size = right - left;
+            if (size <= 0f) {
+                scale = 1f;
+                offset = 0f;
+                offsetY = actionCenterY - barCenterY;
+                return;
+            }
+            float fitted = Math.min(size, Math.max(1f, availableRight - availableLeft));
+            scale = fitted / size;
+            offset = Math.max(availableLeft, Math.min(left, availableRight - fitted))
+                    + (fitted - size) / 2f - left;
+            offsetY = actionCenterY - barCenterY;
         }
     }
 

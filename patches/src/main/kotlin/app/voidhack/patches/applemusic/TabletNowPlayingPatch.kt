@@ -1,6 +1,7 @@
 package app.voidhack.patches.applemusic
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
@@ -18,6 +19,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import org.w3c.dom.Element
 
 private const val DIVIDER = "@id/artwork_guideline_end"
@@ -34,6 +36,8 @@ private const val PHONE_LAYOUT = "layout-land"
 private const val WINDOW_LAYOUT = "Lapp/voidhack/extension/applemusic/tablet/WindowLayout;"
 private const val PHONE_LYRICS_CONTROLS = "@layout/voidhack_compact_lyrics_controls"
 private const val TABLET_SONG_CONTROLS = "@layout/voidhack_tablet_song_controls"
+private const val ADAPTIVE_COLLECTION_HEADER =
+    "app.voidhack.extension.applemusic.tablet.AdaptiveCollectionHeader"
 
 private fun Element.android(name: String, value: String) = setAttribute("android:$name", value)
 private fun Element.constraint(name: String, value: String) = setAttribute("app:layout_constraint$name", value)
@@ -541,6 +545,13 @@ private val tabletNowPlayingResources = resourcePatch {
         variant("constraint_player_media_controls", "layout/voidhack_compact_lyrics_controls") { phoneControls(true) }
         variant("constraint_player_media_controls", "layout/voidhack_tablet_song_controls", Element::tabletSongControls)
         variant("music_player", "$PHONE_LAYOUT/music_player", Element::phonePlayer)
+        for (path in decode("res/layout-w600dp/*collection_page_header.xml")) {
+            document(path).use { header ->
+                header.renameNode(header.documentElement, null, ADAPTIVE_COLLECTION_HEADER)
+                header.documentElement.android("clipChildren", "false")
+                header.documentElement.android("clipToPadding", "false")
+            }
+        }
         variant("fragment_player_main", "layout-land/fragment_player_main") {
             val host = children().single { it.id() == "player_root" }.children().single { it.id() == "player_fragments_host" }
             host.children().firstOrNull { it.id() == "nav_bar_divider" }?.android("background", "@android:color/transparent")
@@ -750,6 +761,28 @@ val tabletNowPlayingPatch = bytecodePatch(
     compatibleWith(appleMusicCompatibility)
     execute {
         enableLyricsFeature("landscapeLyricSize")
+        val navTabsViewModel = mutableClassDefBy("Lcom/apple/android/music/common/NavTabsViewModel;")
+        val topNavCoordinates = navTabsViewModel.methods.single {
+            it.name == "getTopNavTabsCoordinates" && it.parameterTypes.isEmpty()
+        }
+        val topNavInstructions = topNavCoordinates.instructions.toList()
+        val castIndex = topNavInstructions.indexOfFirst { instruction ->
+            instruction.opcode == Opcode.CHECK_CAST &&
+                ((instruction as ReferenceInstruction).reference as TypeReference).type == topNavCoordinates.returnType
+        }
+        check(castIndex > 0) { "TopNav coordinates getter cast not found" }
+        val resultIndex = (castIndex - 1 downTo 0).first { topNavInstructions[it].opcode == Opcode.MOVE_RESULT_OBJECT }
+        val resultRegister = (topNavInstructions[resultIndex] as OneRegisterInstruction).registerA
+        val registerCount = checkNotNull(topNavCoordinates.implementation).registerCount
+        val parameterRegisters = 1 + topNavCoordinates.parameterTypes.sumOf { if (it == "J" || it == "D") 2 else 1 }
+        val parameterStart = registerCount - parameterRegisters
+        check(resultRegister >= parameterStart) { "TopNav coordinates result is not in a parameter register" }
+        val resultName = "p${resultRegister - parameterStart}"
+        topNavCoordinates.addInstructions(
+            resultIndex + 1,
+            "invoke-static {$resultName}, $WINDOW_LAYOUT->filterTopNavTabsCoordinates(Ljava/lang/Object;)Ljava/lang/Object;\n" +
+                "move-result-object $resultName",
+        )
         val activity = mutableClassDefBy("Lcom/apple/android/music/common/MainActivity;")
         val activityCreate = activity.methods.single {
             it.name == "onCreate" && it.parameterTypes == listOf("Landroid/os/Bundle;")

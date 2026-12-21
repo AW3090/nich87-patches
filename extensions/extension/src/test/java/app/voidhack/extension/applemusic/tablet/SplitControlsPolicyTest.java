@@ -48,6 +48,48 @@ public class SplitControlsPolicyTest {
     }
 
     @Test
+    public void measuredNavigationFitTracksActualActionBoundsAndVerticalCenter() {
+        var aligned = new SplitControlsPolicy.NavigationFit(
+                1000, 300, 700, 100, 900, 200, 212);
+        assertEquals(1f, aligned.scale, 0f);
+        assertEquals(0f, aligned.offset, 0f);
+        assertEquals(12f, aligned.offsetY, 0f);
+
+        var shifted = new SplitControlsPolicy.NavigationFit(
+                1000, 300, 700, 250, 550, 200, 188);
+        assertEquals(0.75f, shifted.scale, 0f);
+        assertEquals(-100f, shifted.offset, 0f);
+        assertEquals(-12f, shifted.offsetY, 0f);
+    }
+
+    @Test
+    public void measuredNavigationFitUsesThePillBoundsWhenActionsOccupyBothSides() {
+        var fit = new SplitControlsPolicy.NavigationFit(
+                1256, 350, 1450, 152, 1104, 84, 96);
+        assertEquals(952f / 1100f, fit.scale, 1e-6f);
+        assertEquals(-272f, fit.offset, 1e-6f);
+        assertEquals(12f, fit.offsetY, 1e-6f);
+    }
+
+    @Test
+    public void measuredNavigationFitKeepsTheUnoccupiedSideOpen() {
+        var fit = new SplitControlsPolicy.NavigationFit(
+                1000, 300, 700, 152, 992, 200, 200);
+        assertEquals(1f, fit.scale, 1e-6f);
+        assertEquals(0f, fit.offset, 1e-6f);
+        assertEquals(0f, fit.offsetY, 1e-6f);
+    }
+
+    @Test
+    public void measuredNavigationFitHandlesAnUnmeasuredPill() {
+        var fit = new SplitControlsPolicy.NavigationFit(
+                1000, 500, 500, 100, 900, 200, 220);
+        assertEquals(1f, fit.scale, 0f);
+        assertEquals(0f, fit.offset, 0f);
+        assertEquals(20f, fit.offsetY, 0f);
+    }
+
+    @Test
     public void setsAndClearsLyricsImmersiveFlagsMatchingStockAppleMusic() {
         int base = 0x0500; // layout flags without hide-navigation
         int hidden = SplitControlsPolicy.applySystemNavHidden(base, true);
