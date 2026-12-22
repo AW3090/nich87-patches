@@ -177,6 +177,10 @@ sourceSets["main"].resources.srcDir(
 sourceSets["test"].java.srcDir(project(":extensions:extension").file("src/test/java"))
 tasks.named<JavaCompile>("compileTestJava") {
     options.release.set(11)
+    source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/applemusic") {
+        include("discord/DiscordActivity.java", "discord/DiscordArtwork.java", "discord/DiscordArtworkCache.java",
+            "library/DiscordStorefront.java", "recommendations/DiscordLookup.java")
+    })
     source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/applemusic/recommendations") {
         include("RecommendationEngine.java", "RecommendationHttp.java", "AppleMusicSearch.java",
             "ListeningProfile.java", "SongFeed.java", "SongCache.java", "RecommendationFeedback.java")
