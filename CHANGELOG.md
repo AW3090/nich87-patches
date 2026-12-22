@@ -1,3 +1,15 @@
+## [1.14.0-dev.13](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.12...v1.14.0-dev.13) (2026-12-22)
+
+### ✨ New Features
+
+* add smart playlist backup UI, sorting, covers, pinning, and downloads ([240f610](https://github.com/Nich87/nich87-patches/commit/240f610f0e5270fd3876afe3bdcb0648039f7c32))
+* add smart playlist sorting, pinning, backup, and cover core ([7bd5412](https://github.com/Nich87/nich87-patches/commit/7bd541233930957eca3580b8a5c4670bd5f98f32))
+
+### 🐛 Bug Fixes
+
+* make smart playlist help diagram icon tile square ([0d347a3](https://github.com/Nich87/nich87-patches/commit/0d347a3b1b6a490f39c1ed9ea60f5c24f43d84e7))
+* verify Apple Music catalog artwork before sharing to Discord RPC ([2e7cc12](https://github.com/Nich87/nich87-patches/commit/2e7cc123b6b3cc5dec0e2f58cd6d3b0ee5e6eec4))
+
 ## [1.14.0-dev.12](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.11...v1.14.0-dev.12) (2026-12-21)
 
 ### ✨ New Features
