@@ -1,3 +1,9 @@
+## [1.14.0-dev.14](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.13...v1.14.0-dev.14) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* keep full-screen tablet top navigation unscaled and consistent across tabs ([c30267a](https://github.com/Nich87/nich87-patches/commit/c30267a80f221defc77caf4374d6a299a83460b8))
+
 ## [1.14.0-dev.13](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.12...v1.14.0-dev.13) (2026-12-22)
 
 ### ✨ New Features
