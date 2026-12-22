@@ -45,10 +45,14 @@ final class SmartPlaylistCoverRenderer {
     private final Context context;
     private final Canvas canvas;
     private final int c0, c1, c2, c3;
+    private final boolean portrait;
+    private final int height;
 
     private SmartPlaylistCoverRenderer(Context context, Bitmap bitmap, int[] colors) {
         this.context = context;
         canvas = new Canvas(bitmap);
+        portrait = bitmap.getHeight() > bitmap.getWidth();
+        height = portrait ? 720 : SIZE;
         c0 = colors[0];
         c1 = colors[1];
         c2 = colors[2];
@@ -56,15 +60,26 @@ final class SmartPlaylistCoverRenderer {
     }
 
     static Bitmap render(Context context, int expression, List<String> hexColors, String title, int sizePx) {
+        return renderBitmap(context, expression, hexColors, title, sizePx, sizePx);
+    }
+
+    static Bitmap renderPortrait(Context context, int expression, List<String> hexColors, String title,
+                                 int widthPx, int heightPx) {
+        if (widthPx * 4 != heightPx * 3) throw new IllegalArgumentException("Expected a 3:4 portrait");
+        return renderBitmap(context, expression, hexColors, title, widthPx, heightPx);
+    }
+
+    private static Bitmap renderBitmap(Context context, int expression, List<String> hexColors, String title,
+                                       int widthPx, int heightPx) {
         if (!SmartPlaylistCoverPalette.isValidExpression(expression)) {
             throw new IllegalArgumentException("Invalid cover expression");
         }
         int[] colors = SmartPlaylistCoverPalette.parseArgb(hexColors);
-        Bitmap result = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+        Bitmap result = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888);
         boolean complete = false;
         try {
             SmartPlaylistCoverRenderer renderer = new SmartPlaylistCoverRenderer(context, result, colors);
-            renderer.draw(expression, title, sizePx);
+            renderer.draw(expression, title, widthPx);
             complete = true;
             return result;
         } finally {
@@ -117,6 +132,11 @@ final class SmartPlaylistCoverRenderer {
             case 9: burst(); break;
         }
         canvas.restoreToCount(saved);
+        if (portrait && SmartPlaylistCoverPalette.usesDarkText(expression)) {
+            // The native floating controls use white glyphs even over a light cover.
+            canvas.drawRect(0, 0, SIZE * scale, 150 * scale, paint(new LinearGradient(0, 0, 0, 150 * scale,
+                    new int[]{0x69000000, 0x63000000, 0}, new float[]{0, .72f, 1}, CLAMP)));
+        }
         if (!TextUtils.isEmpty(title)) drawTitle(expression, title, scale);
     }
 
@@ -133,7 +153,7 @@ final class SmartPlaylistCoverRenderer {
     }
 
     private void fill(Shader shader) {
-        canvas.drawRect(0, 0, SIZE, SIZE, paint(shader));
+        canvas.drawRect(0, 0, SIZE, height, paint(shader));
     }
 
     private static RadialGradient radial(float x, float y, float radius, int[] colors, float... stops) {
@@ -143,12 +163,12 @@ final class SmartPlaylistCoverRenderer {
     private void corners() {
         canvas.drawColor(c0);
         float diagonal = (float) (SIZE / Math.sqrt(2));
-        fill(new LinearGradient(SIZE, SIZE, -diagonal, diagonal,
+        fill(new LinearGradient(SIZE, height, -diagonal, diagonal,
                 new int[]{c3, c0}, new float[]{.1f, 1}, REPEAT));
-        fill(radial(SIZE, SIZE, SIZE, new int[]{c3, c3, 0}, 0, .1f, 1));
-        fill(radial(0, SIZE, SIZE, new int[]{c1, 0, 0}, 0, .9f, 1));
-        fill(radial(SIZE, 0, SIZE, new int[]{c1, 0, 0}, 0, .9f, 1));
-        fill(radial(0, 0, SIZE, new int[]{c0, 0}));
+        fill(radial(SIZE, height, SIZE, new int[]{c3, c3, 0}, 0, .1f, 1));
+        fill(radial(0, height, SIZE, new int[]{c1, 0, 0}, 0, .9f, 1));
+        fill(radial(SIZE, 0, height, new int[]{c1, 0, 0}, 0, .9f, 1));
+        fill(radial(0, 0, height, new int[]{c0, 0}));
     }
 
     // The host packs the low byte of alpha * factor, without percentage conversion.
@@ -157,9 +177,12 @@ final class SmartPlaylistCoverRenderer {
     }
 
     private void oval() {
-        fill(new LinearGradient(0, 0, SIZE, SIZE, new int[]{c3, c3, c0, c0},
+        fill(new LinearGradient(0, 0, SIZE, height, new int[]{c3, c3, c0, c0},
                 new float[]{0, .25f, .75f, 1}, CLAMP));
-        int layer = canvas.saveLayer(0, 0, SIZE, SIZE, null);
+        // Keep the tilted disc circular in its own coordinate space, below the floating controls.
+        int offset = portrait ? 136 : 0;
+        canvas.translate(0, offset);
+        int layer = canvas.saveLayer(0, -offset, SIZE, height - offset, null);
         canvas.save();
         canvas.rotate(-30, 270, 270);
         canvas.drawOval(-126.89845f, 81, 666.89845f, 459, solid(Color.BLACK));
@@ -170,7 +193,7 @@ final class SmartPlaylistCoverRenderer {
                 new float[]{0, .02f, .08f, .14f, .31f, .34f, .41f, .43f, .48f, .53f, .57f,
                         .62f, .81f, .84f, .91f, .93f, .98f, 1}));
         sweep.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
-        canvas.drawRect(0, 0, SIZE, SIZE, sweep);
+        canvas.drawRect(0, -offset, SIZE, height - offset, sweep);
         canvas.restoreToCount(layer);
 
         canvas.save();
@@ -179,19 +202,19 @@ final class SmartPlaylistCoverRenderer {
         shadow.setMaskFilter(new BlurMaskFilter(170, BlurMaskFilter.Blur.NORMAL));
         canvas.drawOval(142.425f, 209.925f, 397.575f, 330.075f, shadow);
         canvas.drawOval(142.425f, 209.925f, 397.575f, 330.075f, solid(c0));
-        fill(radial(270, 0, 270, new int[]{c3, 0}));
+        canvas.drawRect(0, 0, SIZE, SIZE, paint(radial(270, 0, 270, new int[]{c3, 0})));
         canvas.restore();
     }
 
     private void topFade(int transparent) {
-        canvas.drawRect(0, 0, SIZE, 270, paint(new LinearGradient(0, 0, 0, 270, c0, transparent, CLAMP)));
+        canvas.drawRect(0, 0, SIZE, height / 2, paint(new LinearGradient(0, 0, 0, height / 2, c0, transparent, CLAMP)));
     }
 
     private void halves() {
         canvas.drawColor(c3);
-        canvas.drawRect(0, 0, 270, SIZE, paint(new LinearGradient(0, 0, 0, SIZE,
+        canvas.drawRect(0, 0, 270, height, paint(new LinearGradient(0, 0, 0, height,
                 new int[]{c0, c0, c1, c2, c1, c1}, new float[]{0, .16f, .31f, .5f, .8f, 1}, REPEAT)));
-        canvas.drawRect(270, 0, SIZE, SIZE, paint(new LinearGradient(0, 0, 0, SIZE,
+        canvas.drawRect(270, 0, SIZE, height, paint(new LinearGradient(0, 0, 0, height,
                 new int[]{c1, c1, c2, c1, c0, c0}, new float[]{0, .2f, .5f, .69f, .84f, 1}, REPEAT)));
         topFade(0);
     }
@@ -200,24 +223,25 @@ final class SmartPlaylistCoverRenderer {
         canvas.drawColor(c3);
         int[] colors = {c0, c1, 0};
         for (int i = 0; i < BAR_HEIGHTS.length; i++) {
-            float top = SIZE - BAR_HEIGHTS[i];
-            Paint bar = paint(new LinearGradient(0, SIZE, 0, top, colors, BAR_STOPS[i], REPEAT));
-            canvas.drawRect(i * 60, top, (i + 1) * 60, SIZE, bar);
+            float top = height - BAR_HEIGHTS[i] * height / SIZE;
+            Paint bar = paint(new LinearGradient(0, height, 0, top, colors, BAR_STOPS[i], REPEAT));
+            canvas.drawRect(i * 60, top, (i + 1) * 60, height, bar);
         }
     }
 
     private void sweep() {
-        SweepGradient gradient = new SweepGradient(270, 270, new int[]{c0, c2, c3, c0, c2, c3},
+        SweepGradient gradient = new SweepGradient(270, height / 2, new int[]{c0, c2, c3, c0, c2, c3},
                 new float[]{0, .245f, .4987f, .4989f, .7499f, .99999f});
         Matrix rotation = new Matrix();
-        rotation.setRotate(-44.44f, 270, 270);
+        rotation.setRotate(-44.44f, 270, height / 2);
         gradient.setLocalMatrix(rotation);
         fill(gradient);
         topFade(0);
     }
 
     private void sphere() {
-        fill(new LinearGradient(0, 0, 0, SIZE, new int[]{c3, c0, c1}, new float[]{0, .7f, 1}, REPEAT));
+        fill(new LinearGradient(0, 0, 0, height, new int[]{c3, c0, c1}, new float[]{0, .7f, 1}, REPEAT));
+        canvas.translate(0, (height - SIZE) / 2f);
         int clear = c3 & 0xffffff;
         if (Build.VERSION.SDK_INT >= 31) {
             long dark = Color.pack(c3), light = Color.pack(c0), transparent = Color.pack(clear);
@@ -245,16 +269,16 @@ final class SmartPlaylistCoverRenderer {
 
     private void ribbons() {
         int[] colors = {c0, c0, c1, c3};
-        fill(new LinearGradient(0, 0, SIZE, SIZE, colors, new float[]{0, .19f, .69f, 1}, REPEAT));
+        fill(new LinearGradient(0, 0, SIZE, height, colors, new float[]{0, .19f, .69f, 1}, REPEAT));
         Drawable mask = drawable("expression8_mask");
         if (mask != null) {
-            int layer = canvas.saveLayer(0, 0, SIZE, SIZE, null);
-            mask.setBounds(0, 0, SIZE, SIZE);
+            int layer = canvas.saveLayer(0, 0, SIZE, height, null);
+            mask.setBounds(0, 0, SIZE, height);
             mask.draw(canvas);
-            Paint gradient = paint(new LinearGradient(0, 0, SIZE, SIZE, colors,
+            Paint gradient = paint(new LinearGradient(0, 0, SIZE, height, colors,
                     new float[]{0, .15f, .39f, 1}, REPEAT));
             gradient.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
-            canvas.drawRect(0, 0, SIZE, SIZE, gradient);
+            canvas.drawRect(0, 0, SIZE, height, gradient);
             canvas.restoreToCount(layer);
         }
         topFade(c0 & 0xffffff);
@@ -262,13 +286,14 @@ final class SmartPlaylistCoverRenderer {
 
     private void dots() {
         canvas.drawColor(c3);
-        fill(new LinearGradient(SIZE, SIZE, 0, 0, new int[]{c0, c0, c2, scaledAlpha(c3, 90), c3},
+        fill(new LinearGradient(SIZE, height, 0, 0, new int[]{c0, c0, c2, scaledAlpha(c3, 90), c3},
                 new float[]{0, .2f, .5f, .75f, 1}, REPEAT));
-        fill(new LinearGradient(0, 0, 0, SIZE, new int[]{c3, 0}, new float[]{.04f, .5f}, REPEAT));
-        int layer = canvas.saveLayer(0, 0, SIZE, SIZE, null);
+        fill(new LinearGradient(0, 0, 0, height, new int[]{c3, 0}, new float[]{.04f, .5f}, REPEAT));
+        int layer = canvas.saveLayer(0, 0, SIZE, height, null);
         canvas.drawColor(c3);
         Paint clear = solid(Color.WHITE);
         clear.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        canvas.translate(0, (height - SIZE) / 2f);
         for (int x = 90; x < SIZE; x += 180) {
             for (int y = 90; y < SIZE; y += 180) canvas.drawCircle(x, y, 90, clear);
         }
@@ -277,15 +302,17 @@ final class SmartPlaylistCoverRenderer {
 
     private void burst() {
         float half = BURST / 2f;
-        float diagonal = (float) Math.hypot(BURST, BURST);
-        canvas.drawRect(0, 0, BURST, BURST,
+        int bottom = portrait ? BURST * 4 / 3 : BURST;
+        float centerY = bottom / 2f;
+        float diagonal = (float) Math.hypot(BURST, bottom);
+        canvas.drawRect(0, 0, BURST, bottom,
                 paint(radial(0, 0, diagonal, new int[]{c3, c3, c0}, 0, .52f, 1)));
-        Paint disk = paint(radial(BURST, BURST, BURST, new int[]{c0, c3, c3}, 0, .751f, 1));
+        Paint disk = paint(radial(BURST, bottom, BURST, new int[]{c0, c3, c3}, 0, .751f, 1));
         disk.setMaskFilter(new BlurMaskFilter(140, BlurMaskFilter.Blur.NORMAL));
-        canvas.drawCircle(half, half, half, disk);
-        canvas.drawRect(0, 0, BURST, BURST, paint(radial(BURST, half, half, new int[]{c2, 0})));
+        canvas.drawCircle(half, centerY, half, disk);
+        canvas.drawRect(0, 0, BURST, bottom, paint(radial(BURST, centerY, half, new int[]{c2, 0})));
 
-        boolean modern = Build.VERSION.SDK_INT >= 31 && drawBurstVector();
+        boolean modern = !portrait && Build.VERSION.SDK_INT >= 31 && drawBurstVector();
         if (modern) {
             Paint halo = paint(radial(half, half, half, new int[]{Color.WHITE, 0}));
             halo.setAlpha(128);
@@ -297,19 +324,21 @@ final class SmartPlaylistCoverRenderer {
             center.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.OVERLAY));
             canvas.drawCircle(half, half, half / 2, center);
         } else {
-            drawBurstImage("expression9_burst_layer1_1x1", 94);
-            drawBurstImage("expression9_burst_layer2_1x1", 255);
-            drawBurstImage("expression9_burst_layer3_1x1", 255);
+            drawBurstImage("expression9_burst_layer1", 94);
+            drawBurstImage("expression9_burst_layer2", 255);
+            drawBurstImage("expression9_burst_layer3", 255);
         }
-        float radius = 393f * BURST / SIZE;
+        float radius = 393f * bottom / SIZE;
         Paint lowerLeft = paint(radial(0, radius, radius, new int[]{c1, 0}));
         lowerLeft.setMaskFilter(new BlurMaskFilter(87.5f, BlurMaskFilter.Blur.NORMAL));
         canvas.drawCircle(0, radius, radius, lowerLeft);
-        if (modern || !drawBurstImage("expression9_top_ring_1x1", 255)) softRing(160, 26);
+        if (modern || !drawBurstImage("expression9_top_ring", 255)) softRing(160, 26);
+        // The bundled portrait PNGs supply the glow. The vector adds the fine rays.
+        if (portrait) drawBurstVector();
 
         Paint top = paint(radial(half, 0, BURST, new int[]{c3, 0, 0}, 0, .551f, 1));
         if (Build.VERSION.SDK_INT >= 29) top.setBlendMode(BlendMode.MULTIPLY);
-        canvas.drawRect(0, 0, BURST, BURST, top);
+        canvas.drawRect(0, 0, BURST, bottom, top);
     }
 
     private void softRing(float width, int alpha) {
@@ -319,7 +348,7 @@ final class SmartPlaylistCoverRenderer {
         ring.setStrokeWidth(width);
         ring.setMaskFilter(new BlurMaskFilter(175, BlurMaskFilter.Blur.NORMAL));
         ring.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.OVERLAY));
-        canvas.drawCircle(BURST / 2f, BURST / 2f, (BURST - width) / 2, ring);
+        canvas.drawCircle(BURST / 2f, portrait ? BURST * 2 / 3f : BURST / 2f, (BURST - width) / 2, ring);
     }
 
     private boolean drawBurstVector() {
@@ -331,9 +360,11 @@ final class SmartPlaylistCoverRenderer {
             vector.setBounds(0, 0, size, size);
             vector.draw(new Canvas(mask));
             Paint rays = solid(Color.WHITE);
-            rays.setMaskFilter(new BlurMaskFilter(52.5f, BlurMaskFilter.Blur.NORMAL));
+            if (portrait) rays.setAlpha(115);
+            else rays.setMaskFilter(new BlurMaskFilter(52.5f, BlurMaskFilter.Blur.NORMAL));
             rays.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.OVERLAY));
-            canvas.drawBitmap(mask, null, new Rect(0, 0, BURST, BURST), rays);
+            int inset = portrait ? -BURST / 6 : 0;
+            canvas.drawBitmap(mask, null, new Rect(inset, 0, BURST - inset, BURST - 2 * inset), rays);
             return true;
         } catch (RuntimeException ignored) {
             return false;
@@ -347,7 +378,8 @@ final class SmartPlaylistCoverRenderer {
         Bitmap layer = null;
         try {
             Resources resources = context.getResources();
-            int id = resources.getIdentifier(name, "drawable", context.getPackageName());
+            int id = portrait ? resources.getIdentifier(name + "_3x4", "drawable", context.getPackageName()) : 0;
+            if (id == 0) id = resources.getIdentifier(name + "_1x1", "drawable", context.getPackageName());
             if (id == 0) return false;
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inScaled = false;
@@ -366,7 +398,7 @@ final class SmartPlaylistCoverRenderer {
             } else {
                 image.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.OVERLAY));
             }
-            canvas.drawBitmap(layer, null, new Rect(0, 0, BURST, BURST), image);
+            canvas.drawBitmap(layer, null, new Rect(0, 0, BURST, portrait ? BURST * 4 / 3 : BURST), image);
             return true;
         } catch (RuntimeException ignored) {
             return false;
@@ -392,7 +424,8 @@ final class SmartPlaylistCoverRenderer {
 
     private void drawTitle(int expression, String title, float scale) {
         int width = Math.max(1, Math.round((SIZE - 82) * scale));
-        float height = (SIZE - 34 - 41) * scale;
+        float top = portrait ? 142 : 34;
+        float height = (portrait ? 300 : SIZE - 34 - 41) * scale;
         TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         text.setTypeface(titleFont());
         text.setColor(SmartPlaylistCoverPalette.usesDarkText(expression) ? Color.BLACK : Color.WHITE);
@@ -411,11 +444,11 @@ final class SmartPlaylistCoverRenderer {
             }
         }
 
-        StaticLayout layout = titleLayout(title, text, width, 8);
+        StaticLayout layout = titleLayout(title, text, width, portrait ? 4 : 8);
         int lines = layout.getLineCount();
         while (lines > 1 && layout.getLineBottom(lines - 1) > height) lines--;
         if (lines < layout.getLineCount()) layout = titleLayout(title, text, width, lines);
-        canvas.translate(41 * scale, 34 * scale);
+        canvas.translate(41 * scale, top * scale);
         canvas.clipRect(0, 0, width, height);
         layout.draw(canvas);
     }

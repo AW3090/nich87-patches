@@ -2,7 +2,9 @@ package app.voidhack.extension.applemusic.library;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.content.res.Resources;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -411,7 +413,8 @@ public final class SmartPlaylistResults {
                 List<SmartPlaylistLibrary.Track> tracks = SmartPlaylistLibrary.read(rule, cancel, seed);
                 if (cancel.get()) return;
                 if (model != null) {
-                    SmartPlaylistMedia page = new SmartPlaylistMedia(rule, tracks, cancel, SmartPlaylistStore.artworkUrl(activity, rule));
+                    SmartPlaylistMedia page = createPage(activity, rule, tracks, cancel);
+                    if (cancel.get()) return;
                     post(activity, cancel, () -> {
                         try {
                             if (recovery != null) recovery.dismiss();
@@ -454,6 +457,21 @@ public final class SmartPlaylistResults {
                 });
             }
         });
+    }
+
+    // Only display requests need the playlist artwork. Run on the results worker.
+    static SmartPlaylistMedia createPage(Context context, SmartPlaylist rule, List<SmartPlaylistLibrary.Track> tracks,
+                                         AtomicBoolean cancel) throws ReflectiveOperationException {
+        String cover = SmartPlaylistStore.artworkUrl(context, rule);
+        String accent = null, portrait = null;
+        if (cover != null && rule.cover != null) {
+            accent = SmartPlaylistCoverPalette.expressionAccent(rule.cover.colors);
+            var image = SmartPlaylistArtwork.ensurePortrait(context, rule);
+            if (image != null) portrait = Uri.fromFile(image).toString();
+        } else if (cover != null) {
+            accent = SmartPlaylistArtwork.accentColor(context, rule.id);
+        }
+        return new SmartPlaylistMedia(rule, tracks, cancel, cover, portrait, accent);
     }
 
     private static void post(Activity activity, AtomicBoolean cancel, Runnable task) {

@@ -53,6 +53,53 @@ final class SmartPlaylistCoverPalette {
         return hex.toUpperCase(Locale.ROOT);
     }
 
+    // Apple stores RGB without the prefix. The cover recipe uses color4 for the page.
+    static String expressionAccent(List<String> colors) {
+        return normalizeHex(colors.get(3)).substring(1).toLowerCase(Locale.ROOT);
+    }
+
+    static String extractAccentFromPixels(int[] argb, int width, int height) {
+        if (argb == null || width <= 0 || height <= 0 || (long) width * height > argb.length) return null;
+        // Keep unrelated tile colors separate. A small highlight shouldn't outweigh a whole tile.
+        Swatch average = new Swatch();
+        Swatch[] bins = new Swatch[24 * 3 * 3];
+        for (int i = 0; i < width * height; i++) {
+            int pixel = argb[i];
+            if ((pixel >>> 24) < 128) continue;
+            int r = pixel >> 16 & 255, g = pixel >> 8 & 255, b = pixel & 255;
+            average.add(r, g, b, 0);
+            int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
+            int chroma = max - min, lightness = (max + min) / 2;
+            if (chroma < 24 || lightness < 24 || lightness > 231) continue;
+            int hue = ((new Hsv(pixel).h + 7) / 15) % 24;
+            int bin = hue * 9 + chroma / 86 * 3 + lightness / 86;
+            if (bins[bin] == null) bins[bin] = new Swatch();
+            bins[bin].add(r, g, b, chroma + 128 - Math.abs(128 - lightness));
+        }
+        if (average.count == 0) return null;
+        Swatch best = average;
+        for (Swatch bin : bins) {
+            if (bin != null && bin.count * 100 >= average.count && bin.score > best.score) best = bin;
+        }
+        return best.hex();
+    }
+
+    private static final class Swatch {
+        int count, red, green, blue, score;
+
+        void add(int r, int g, int b, int weight) {
+            count++;
+            red += r;
+            green += g;
+            blue += b;
+            score += weight;
+        }
+
+        String hex() {
+            return String.format(Locale.ROOT, "%02x%02x%02x", red / count, green / count, blue / count);
+        }
+    }
+
     static int parseArgb(String hex) {
         if (!isValidHexColor(hex)) throw new IllegalArgumentException("Expected #RRGGBB");
         return 0xff000000 | Integer.parseInt(hex.substring(1), 16);

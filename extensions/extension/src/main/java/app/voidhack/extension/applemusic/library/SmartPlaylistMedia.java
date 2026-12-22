@@ -2,6 +2,7 @@ package app.voidhack.extension.applemusic.library;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.HashMap;
@@ -24,7 +25,8 @@ final class SmartPlaylistMedia {
     final Object playlist;
     final SmartPlaylistDownloadPolicy downloads = new SmartPlaylistDownloadPolicy();
 
-    SmartPlaylistMedia(SmartPlaylist rule, List<SmartPlaylistLibrary.Track> tracks, AtomicBoolean stop, String cover)
+    SmartPlaylistMedia(SmartPlaylist rule, List<SmartPlaylistLibrary.Track> tracks, AtomicBoolean stop,
+                       String cover, String portrait, String accent)
             throws ReflectiveOperationException {
         Class<?> entity = Class.forName(MODELS + "MediaEntity");
         Class<?> song = Class.forName("com.apple.android.music.model.Song");
@@ -58,13 +60,22 @@ final class SmartPlaylistMedia {
         call(source, "setShareable", false);
         call(source, "setOwner", false);
         if (cover != null) call(source, "setImageUrl", cover);
+        if (accent != null) {
+            try {
+                call(source, "setArtworkBGColor", accent);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                // Check the converted artwork below.
+            }
+        }
         call(source, "setInLibrary", true);
         call(source, "setLibraryTrackCount", songs.length);
         playlist = create(MODELS + "Playlist", source);
         // The native toolbar offers sharing for a nonempty catalog ID.
         call(playlist, "setId", "");
         // Set the literal name after conversion. The legacy Playlist.getTitle() parses HTML.
-        call(call(playlist, "getAttributes"), "setName", rule.name);
+        Object details = call(playlist, "getAttributes");
+        call(details, "setName", rule.name);
+        if (accent != null) applyArtwork(details, cover, portrait, accent);
         call(call(playlist, "getLibraryAttributes"), "setItemCount", songs.length);
         setDownloadState(downloads.state(false));
         call(playlist, "setRelationships", Collections.singletonMap("tracks", relationship));
@@ -78,6 +89,39 @@ final class SmartPlaylistMedia {
         call(builder, "forEntity", playlist);
         call(builder, "withSources", Collections.singleton(2));
         command = call(builder, "build");
+    }
+
+    private static Object artwork(int width, int height, String url, String accent) throws ReflectiveOperationException {
+        return create(MODELS + "internals.Artwork", width, height, url, accent,
+                null, null, null, null, null, null, null, null, null, null, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void applyArtwork(Object details, String cover, String portrait, String accent) {
+        try {
+            Object square = call(details, "getArtwork");
+            if (square == null || !accent.equals(call(square, "getBgColor"))) {
+                call(details, "setArtwork", artwork(1024, 1024, cover, accent));
+            }
+            if (portrait == null) return;
+            Object tall = artwork(1080, 1440, portrait, accent);
+            Map<String, Object> existing = (Map<String, Object>) call(details, "getEditorialArtwork");
+            if (existing != null) {
+                try {
+                    existing.put("staticDetailTall", tall);
+                    return;
+                } catch (UnsupportedOperationException ignored) {
+                    // Preserve other flavors when the host provides an immutable map.
+                }
+            }
+            Map<String, Object> flavors = existing == null ? new HashMap<>() : new HashMap<>(existing);
+            flavors.put("staticDetailTall", tall);
+            Field field = details.getClass().getDeclaredField("editorialArtwork");
+            field.setAccessible(true);
+            field.set(details, flavors);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // Optional host metadata. The original square artwork remains usable.
+        }
     }
 
     void setDownloadState(State state) throws ReflectiveOperationException {

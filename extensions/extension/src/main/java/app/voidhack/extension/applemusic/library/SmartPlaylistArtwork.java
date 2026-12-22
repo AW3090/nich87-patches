@@ -23,10 +23,11 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.HashMap;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.Executor;
@@ -41,6 +42,7 @@ public final class SmartPlaylistArtwork extends Fragment {
     private static final int SIZE = 1024;
     private static final Executor WORKER = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Map<String, String> accents = new ConcurrentHashMap<>();
     // Main thread only. A reset or newer selection invalidates an unfinished import.
     private static final Map<String, Object> imports = new ConcurrentHashMap<>();
     private static final Map<String, AtomicLong> generations = new ConcurrentHashMap<>();
@@ -185,12 +187,94 @@ public final class SmartPlaylistArtwork extends Fragment {
         return image.isFile() ? image : null;
     }
 
+    // Only the results worker decodes artwork. Every published square has a unique filename.
+    static String accentColor(Context context, String id) {
+        File image = file(context, id);
+        if (image == null) return null;
+        String name = image.getName();
+        String cached = accents.get(name);
+        if (cached != null) return cached;
+        Bitmap sample = null;
+        try {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(image.getPath(), options);
+            options.inJustDecodeBounds = false;
+            options.inSampleSize = Math.max(1, Integer.highestOneBit(options.outWidth / 64));
+            sample = BitmapFactory.decodeFile(image.getPath(), options);
+            if (sample == null) return null;
+            int width = sample.getWidth(), height = sample.getHeight();
+            int[] pixels = new int[width * height];
+            sample.getPixels(pixels, 0, width, 0, 0, width, height);
+            String accent = SmartPlaylistCoverPalette.extractAccentFromPixels(pixels, width, height);
+            if (accent != null) accents.put(name, accent);
+            if (!image.equals(file(context, id))) accents.remove(name);
+            return accent;
+        } catch (RuntimeException | OutOfMemoryError error) {
+            Log.w(TAG, "Cannot sample cover", error);
+            return null;
+        } finally {
+            if (sample != null) sample.recycle();
+        }
+    }
+
+    private static File portraits(Context context) {
+        return new File(new File(context.getFilesDir(), STORAGE), "portrait");
+    }
+
+    static File ensurePortrait(Context context, SmartPlaylist rule) {
+        if (rule.cover == null) return null;
+        File square = file(context, rule.id);
+        if (square == null) return null;
+        File staged = null;
+        Bitmap portrait = null;
+        try {
+            String key = rule.id + ":" + rule.cover.expression + ":" + rule.cover.colors + ":" + rule.name;
+            File directory = portraits(context);
+            File target = new File(directory, square.getName() + "-"
+                    + UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)) + ".jpg");
+            if (target.isFile() && target.length() > 0) return target;
+            if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) return null;
+            portrait = SmartPlaylistCoverRenderer.renderPortrait(context, rule.cover.expression,
+                    rule.cover.colors, rule.name, 1080, 1440);
+            staged = stageJpeg(context, portrait);
+            if (!staged.renameTo(target)) throw new IOException("Cannot publish portrait");
+            if (!square.equals(file(context, rule.id))) {
+                target.delete();
+                return null;
+            }
+            deletePortraits(context, square.getName(), target);
+            return target;
+        } catch (IOException | RuntimeException | LinkageError | OutOfMemoryError error) {
+            Log.w(TAG, "Cannot render portrait", error);
+            return null;
+        } finally {
+            if (portrait != null) portrait.recycle();
+            if (staged != null) staged.delete();
+        }
+    }
+
+    private static void deletePortraits(Context context, String name, File keep) {
+        File[] files = portraits(context).listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.getName().startsWith(name + "-") && !file.equals(keep)) file.delete();
+        }
+    }
+
+    private static void discard(Context context, String name) {
+        if (name == null || name.contains("/") || !name.endsWith(".jpg")) return;
+        accents.remove(name);
+        deletePortraits(context, name, null);
+        new File(new File(context.getFilesDir(), STORAGE), name).delete();
+    }
+
     static void remove(Context context, String id) {
         bump(id);
         imports.remove(id);
-        File previous = file(context, id);
+        String previous = artwork(context).getString(id, null);
         artwork(context).edit().remove(id).apply();
-        if (previous != null) previous.delete();
+        discard(context, previous);
     }
 
     // Restore publishes on the main thread after writing the rules. Caller cleans up unclaimed staging files.
@@ -212,6 +296,13 @@ public final class SmartPlaylistArtwork extends Fragment {
             }
         }
         editor.apply();
+        accents.keySet().retainAll(keepFiles);
+        File[] cached = portraits(context).listFiles();
+        if (cached != null) for (File portrait : cached) {
+            String name = portrait.getName();
+            int end = name.indexOf(".jpg-");
+            if (end >= 0 && !keepFiles.contains(name.substring(0, end + 4))) portrait.delete();
+        }
         File[] files = new File(context.getFilesDir(), STORAGE).listFiles();
         if (files == null) return;
         for (File file : files) {
@@ -229,7 +320,6 @@ public final class SmartPlaylistArtwork extends Fragment {
                                    SmartPlaylist.CoverStyle style) throws IOException {
         for (SmartPlaylist rule : SmartPlaylistStore.saved(context)) {
             if (!rule.id.equals(id)) continue;
-            File previous = file(context, id);
             String previousName = artwork(context).getString(id, null);
             // Apple Music caches by URL, so every replacement needs a fresh path.
             File image = new File(staged.getParentFile(), staged.getName().replace(".tmp", ".jpg"));
@@ -245,7 +335,7 @@ public final class SmartPlaylistArtwork extends Fragment {
                 image.delete();
                 throw new IOException("Cannot save cover preference");
             }
-            if (previous != null) previous.delete();
+            discard(context, previousName);
             return true;
         }
         return false;

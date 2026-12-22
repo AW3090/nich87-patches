@@ -8,6 +8,34 @@ import static app.voidhack.extension.applemusic.library.SmartPlaylistCoverPalett
 import static org.junit.Assert.*;
 
 public class SmartPlaylistCoverPaletteTest {
+    @Test public void expressionUsesFourthRecipeColorWithoutHash() {
+        assertEquals("2e1065", expressionAccent(PRESETS.get(4).colors));
+        assertEquals("990006", expressionAccent(DEFAULT_COLORS));
+        assertEquals("00abef", expressionAccent(List.of("#000000", "#000000", "#000000", "#00aBeF")));
+        assertThrows(IllegalArgumentException.class,
+                () -> expressionAccent(List.of("#000000", "#000000", "#000000", "#aa00zz")));
+    }
+
+    @Test public void vividPhotoIgnoresNeutralBordersAndTransparency() {
+        int[] photo = {0xffffffff, 0xff010101, 0xff0080e0, 0xff0282e2, 0xfffffeff, 0x00ff3300};
+        assertEquals("0181e1", extractAccentFromPixels(photo, 3, 2));
+        assertNull(extractAccentFromPixels(new int[4], 2, 2));
+        assertNull(extractAccentFromPixels(photo, 4, 2));
+    }
+
+    @Test public void collageChoosesAColorFromOneTile() {
+        int[] tiles = {0xffcc8877, 0xff0088ff, 0xff739973, 0xff111111};
+        assertEquals("0088ff", extractAccentFromPixels(tiles, 2, 2));
+    }
+
+    @Test public void monochromeUsesAverageAndIgnoresIsolatedNoise() {
+        int[] photo = new int[400];
+        java.util.Arrays.fill(photo, 0xff888888);
+        photo[0] = 0xff0088ff;
+        assertEquals("878888", extractAccentFromPixels(photo, 20, 20));
+        assertEquals("7f7f7f", extractAccentFromPixels(new int[]{0xff000000, 0xffffffff}, 1, 2));
+    }
+
     @Test public void expressionOrderAndTextContrast() {
         assertArrayEquals(new int[]{9, 1, 2, 3, 4, 5, 6, 7, 8}, EXPRESSION_ORDER);
         for (int id : EXPRESSION_ORDER) {

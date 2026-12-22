@@ -222,7 +222,6 @@ final class SmartPlaylistStore {
         }
         pins.addAll(orderedPins(imported, importedPinOrder));
         Map<String, File> published = new LinkedHashMap<>();
-        List<File> oldFiles = new ArrayList<>();
         try {
             for (SmartPlaylist rule : imported) {
                 File source = staged.get(rule.id);
@@ -235,8 +234,6 @@ final class SmartPlaylistStore {
             SharedPreferences.Editor art = artworkPrefs.edit();
             if (replaceAll) art.clear();
             for (SmartPlaylist rule : imported) {
-                File previous = SmartPlaylistArtwork.file(context, rule.id);
-                if (previous != null) oldFiles.add(previous);
                 File next = published.get(rule.id);
                 if (next == null) art.remove(rule.id); else art.putString(rule.id, next.getName());
             }
@@ -245,12 +242,7 @@ final class SmartPlaylistStore {
                     .putString("rules", SmartPlaylist.encode(new ArrayList<>(merged.values())))
                     .putString("pinned_order", new JSONArray(orderedPins(new ArrayList<>(merged.values()), pins)).toString());
             if (!ruleEdit.commit()) throw new IllegalStateException("Cannot commit playlist preferences");
-            Set<String> keep = new HashSet<>();
-            for (SmartPlaylist rule : merged.values()) keep.add(rule.id);
-            for (SmartPlaylist old : local) if (!keep.contains(old.id)) {
-                File previous = SmartPlaylistArtwork.file(context, old.id); if (previous != null) oldFiles.add(previous);
-            }
-            for (File old : oldFiles) for (File fresh : published.values()) if (!old.equals(fresh)) old.delete();
+            SmartPlaylistArtwork.pruneOrphans(context, merged.keySet());
             for (SmartPlaylist rule : imported) SmartPlaylistArtwork.bumpGeneration(rule.id);
             changed();
             return true;
