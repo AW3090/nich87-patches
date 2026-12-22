@@ -5,13 +5,17 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -21,7 +25,74 @@ import app.voidhack.extension.applemusic.library.SmartRules.Node;
 import app.voidhack.extension.applemusic.library.SmartRules.Op;
 
 final class SmartPlaylist {
-    private static final String PREFIX = "voidhack_smart:";
+
+    public enum SortField {
+        ORDER(null, true), TITLE(Field.TITLE, true), ARTIST(Field.ARTIST, true), ALBUM(Field.ALBUM, true),
+        RELEASE_DATE(Field.YEAR, false), DATE_ADDED(Field.ADDED, false), PLAY_COUNT(Field.PLAYS, false);
+
+        private final Field metadata;
+        private final boolean ascending;
+
+        SortField(Field metadata, boolean ascending) {
+            this.metadata = metadata;
+            this.ascending = ascending;
+        }
+
+        public Field requiredMetadataField() { return metadata; }
+        public boolean defaultAscending() { return ascending; }
+    }
+
+    public static final class DisplaySort {
+        public final SortField field;
+        public final boolean ascending;
+
+        public DisplaySort(SortField field, boolean ascending) {
+            if (field == null) throw new IllegalArgumentException("Missing sort field");
+            this.field = field;
+            this.ascending = ascending;
+        }
+
+        public boolean isDefault() { return field == SortField.ORDER && ascending; }
+
+        public DisplaySort toggle(SortField selected) {
+            return new DisplaySort(selected, selected == field ? !ascending : selected.defaultAscending());
+        }
+
+        @Override public boolean equals(Object other) {
+            if (!(other instanceof DisplaySort)) return false;
+            DisplaySort sort = (DisplaySort) other;
+            return field == sort.field && ascending == sort.ascending;
+        }
+
+        @Override public int hashCode() { return Objects.hash(field, ascending); }
+    }
+
+    public static final class CoverStyle {
+        public final int expression;
+        public final List<String> colors;
+
+        public CoverStyle(int expression, List<String> colors) {
+            if (!SmartPlaylistCoverPalette.isValidExpression(expression) || colors == null || colors.size() != 4) {
+                throw new IllegalArgumentException("Invalid cover style");
+            }
+            List<String> palette = new ArrayList<>(4);
+            for (String color : colors) palette.add(SmartPlaylistCoverPalette.normalizeHex(color));
+            this.expression = expression;
+            this.colors = Collections.unmodifiableList(palette);
+        }
+
+        @Override public boolean equals(Object other) {
+            if (!(other instanceof CoverStyle)) return false;
+            CoverStyle style = (CoverStyle) other;
+            return expression == style.expression && colors.equals(style.colors);
+        }
+
+        @Override public int hashCode() { return Objects.hash(expression, colors); }
+    }
+
+    final DisplaySort sort;
+    final CoverStyle cover;
+    final boolean pinned;
     final String id, name;
     final Node root;
     final boolean enabled;
@@ -31,11 +102,10 @@ final class SmartPlaylist {
     final boolean matchAll;
     final List<Long> included, excluded;
 
-    String itemId() { return PREFIX + id; }
+    String itemId() { return SmartPlaylistPinPolicy.PREFIX + id; }
 
     static String ruleId(String itemId) {
-        return itemId != null && itemId.startsWith(PREFIX) && itemId.length() > PREFIX.length()
-                ? itemId.substring(PREFIX.length()) : null;
+        return SmartPlaylistPinPolicy.ruleIdFromPrefixed(itemId);
     }
 
     boolean matches(String search) {
@@ -94,9 +164,17 @@ final class SmartPlaylist {
         enabled = true;
         limit = null;
         snapshot = null;
+        sort = null;
+        cover = null;
+        pinned = false;
     }
 
     SmartPlaylist(String id, String name, Node root, boolean enabled, Limit limit, List<String> snapshot) {
+        this(id, name, root, enabled, limit, snapshot, null, null, false);
+    }
+
+    SmartPlaylist(String id, String name, Node root, boolean enabled, Limit limit, List<String> snapshot,
+                  DisplaySort sort, CoverStyle cover, boolean pinned) {
         if (id == null || id.trim().isEmpty() || name == null || name.trim().isEmpty()
                 || (root != null && root.field != null) || (enabled && root == null)) {
             throw new IllegalArgumentException("Invalid smart playlist");
@@ -107,8 +185,27 @@ final class SmartPlaylist {
         this.enabled = enabled;
         this.limit = limit;
         this.snapshot = snapshot == null ? null : Collections.unmodifiableList(new ArrayList<>(snapshot));
+        this.sort = sort == null || sort.isDefault() ? null : sort;
+        this.cover = cover;
+        this.pinned = pinned;
         matchAll = root != null && root.all;
         included = excluded = null;
+    }
+
+    SmartPlaylist withSort(DisplaySort sort) {
+        return new SmartPlaylist(id, name, root, enabled, limit, snapshot, sort, cover, pinned);
+    }
+
+    SmartPlaylist withCover(CoverStyle cover) {
+        return new SmartPlaylist(id, name, root, enabled, limit, snapshot, sort, cover, pinned);
+    }
+
+    SmartPlaylist withPinned(boolean pinned) {
+        return new SmartPlaylist(id, name, root, enabled, limit, snapshot, sort, cover, pinned);
+    }
+
+    SmartPlaylist withSnapshot(List<String> snapshot) {
+        return new SmartPlaylist(id, name, root, enabled, limit, snapshot, sort, cover, pinned);
     }
 
     static Node playlist(long id, boolean negative) {
@@ -144,6 +241,39 @@ final class SmartPlaylist {
         }
     }
 
+    Set<Long> referencedPlaylistPids() {
+        Map<Long, Boolean> sources = new LinkedHashMap<>();
+        references(root, sources);
+        return Collections.unmodifiableSet(sources.keySet());
+    }
+
+    SmartPlaylist remapPlaylists(Map<Long, Long> pidMap) {
+        if (pidMap.isEmpty() || root == null) return this;
+        if (included != null) {
+            List<Long> positive = new ArrayList<>(included), negative = new ArrayList<>(excluded);
+            positive.replaceAll(pid -> pidMap.getOrDefault(pid, pid));
+            negative.replaceAll(pid -> pidMap.getOrDefault(pid, pid));
+            Set<Long> unique = new HashSet<>(positive);
+            unique.addAll(negative);
+            if (unique.size() == positive.size() + negative.size()) {
+                return new SmartPlaylist(id, name, matchAll, positive, negative);
+            }
+            // Two old sources can resolve to the same PID. v2 can retain both conditions.
+        }
+        return new SmartPlaylist(id, name, remap(root, pidMap), enabled, limit, snapshot, sort, cover, pinned);
+    }
+
+    private static Node remap(Node node, Map<Long, Long> pidMap) {
+        if (node.field == Field.PLAYLIST) {
+            Long pid = pidMap.get(Long.parseLong(node.value));
+            return pid == null ? node : new Node(node.field, node.op, pid.toString(), node.upper);
+        }
+        if (node.field != null) return node;
+        List<Node> children = new ArrayList<>(node.children.size());
+        for (Node child : node.children) children.add(remap(child, pidMap));
+        return new Node(node.all, children);
+    }
+
     private static List<Long> copyIds(List<Long> ids, Set<Long> seen) {
         List<Long> copy = new ArrayList<>(ids);
         for (Long id : copy) {
@@ -157,6 +287,40 @@ final class SmartPlaylist {
     List<String> select(List<String> library, Map<Long, List<String>> sources, SmartRules.Metadata metadata, long seed) {
         if (snapshot != null) return snapshot;
         return resolve(library, sources, Function.identity(), metadata, seed);
+    }
+
+    // Track keys and the same metadata index used by select keep display order independent of limits.
+    static List<String> sortTracks(List<String> tracks, DisplaySort sort, SmartRules.Metadata metadata) {
+        List<String> result = new ArrayList<>(tracks);
+        if (sort == null || sort.isDefault()) return result;
+        Field field = sort.field.requiredMetadataField();
+        if (field == null) {
+            Collections.reverse(result);
+        } else if (field.kind == SmartRules.Kind.TEXT) {
+            sortBy(result, sort.ascending, key -> {
+                Object raw = metadata.value(key, field);
+                if (!(raw instanceof String)) return null;
+                String text = Normalizer.normalize((String) raw, Normalizer.Form.NFKC)
+                        .trim().toLowerCase(Locale.ROOT);
+                return text.isEmpty() ? null : text;
+            });
+        } else {
+            sortBy(result, sort.ascending, key -> {
+                Object raw = metadata.value(key, field);
+                if (!(raw instanceof Number)) return null;
+                long value = ((Number) raw).longValue();
+                return value < 0 || (field != Field.PLAYS && value == 0) ? null : value;
+            });
+        }
+        return result;
+    }
+
+    private static <T extends Comparable<T>> void sortBy(List<String> keys, boolean ascending,
+                                                         Function<String, T> lookup) {
+        Map<String, T> values = new HashMap<>();
+        for (String key : keys) values.put(key, lookup.apply(key));
+        Comparator<T> order = ascending ? Comparator.naturalOrder() : Comparator.reverseOrder();
+        keys.sort(Comparator.comparing(values::get, Comparator.nullsLast(order)));
     }
 
     // The interactive help uses the same membership and ordering logic as playback.
@@ -199,6 +363,10 @@ final class SmartPlaylist {
     }
 
     static String encode(List<SmartPlaylist> rules) {
+        return encodeRows(rules).toString();
+    }
+
+    static JSONArray encodeRows(List<SmartPlaylist> rules) {
         if (rules == null) throw new IllegalArgumentException("Missing smart playlists");
         JSONArray rows = new JSONArray();
         Set<String> ids = new HashSet<>();
@@ -215,10 +383,15 @@ final class SmartPlaylist {
                     if (rule.limit != null) row.put("limit", new JSONObject().put("amount", rule.limit.amount)
                             .put("unit", rule.limit.unit.name()).put("order", rule.limit.order.name()));
                     if (rule.snapshot != null) row.put("snapshot", new JSONArray(rule.snapshot));
+                    if (rule.sort != null) row.put("sort", new JSONObject().put("field", rule.sort.field.name())
+                            .put("ascending", rule.sort.ascending));
+                    if (rule.cover != null) row.put("cover", new JSONObject().put("expression", rule.cover.expression)
+                            .put("colors", new JSONArray(rule.cover.colors)));
+                    if (rule.pinned) row.put("pinned", true);
                 }
                 rows.put(row);
             }
-            return rows.toString();
+            return rows;
         } catch (JSONException e) {
             throw new IllegalArgumentException("Cannot encode smart playlists", e);
         }
@@ -230,15 +403,32 @@ final class SmartPlaylist {
             JSONTokener input = new JSONTokener(json);
             JSONArray rows = new JSONArray(input);
             if (input.nextClean() != 0) throw new IllegalArgumentException("Trailing smart playlist data");
+            return decodeRows(rows);
+        } catch (JSONException e) {
+            throw new IllegalArgumentException("Invalid smart playlists", e);
+        }
+    }
+
+    static List<SmartPlaylist> decodeRows(JSONArray rows) {
+        try {
             List<SmartPlaylist> rules = new ArrayList<>();
             Set<String> ids = new HashSet<>();
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.getJSONObject(i);
                 String id = string(row, "id"), name = string(row, "name");
                 if (!ids.add(id)) throw new IllegalArgumentException("Repeated smart playlist");
-                if (!row.has("version")) {
-                    rules.add(new SmartPlaylist(id, name, bool(row, "matchAll"),
-                            readIds(row.getJSONArray("included")), readIds(row.getJSONArray("excluded"))));
+                DisplaySort sort = null;
+                if (row.has("sort")) {
+                    JSONObject data = row.getJSONObject("sort");
+                    sort = new DisplaySort(SortField.valueOf(string(data, "field")), bool(data, "ascending"));
+                }
+                CoverStyle cover = row.has("cover") ? decodeCover(row.getJSONObject("cover")) : null;
+                boolean pinned = row.has("pinned") && bool(row, "pinned");
+                if (!row.has("version") || Integer.valueOf(1).equals(row.get("version"))) {
+                    SmartPlaylist legacy = new SmartPlaylist(id, name, bool(row, "matchAll"),
+                            readIds(row.getJSONArray("included")), readIds(row.getJSONArray("excluded")));
+                    rules.add(sort == null && cover == null && !pinned ? legacy
+                            : new SmartPlaylist(id, name, legacy.root, true, null, null, sort, cover, pinned));
                     continue;
                 }
                 if (!Integer.valueOf(2).equals(row.get("version"))) throw new IllegalArgumentException("Unknown rules");
@@ -263,12 +453,25 @@ final class SmartPlaylist {
                         snapshot.add((String) key);
                     }
                 }
-                rules.add(new SmartPlaylist(id, name, root, bool(row, "enabled"), limit, snapshot));
+                rules.add(new SmartPlaylist(id, name, root, bool(row, "enabled"), limit, snapshot, sort, cover, pinned));
             }
             return rules;
         } catch (JSONException e) {
             throw new IllegalArgumentException("Invalid smart playlists", e);
         }
+    }
+
+    private static CoverStyle decodeCover(JSONObject data) throws JSONException {
+        Object expression = data.get("expression");
+        JSONArray colors = data.getJSONArray("colors");
+        if (!(expression instanceof Integer) || colors.length() != 4) throw new IllegalArgumentException("Invalid cover");
+        List<String> palette = new ArrayList<>(4);
+        for (int i = 0; i < colors.length(); i++) {
+            Object color = colors.get(i);
+            if (!(color instanceof String)) throw new IllegalArgumentException("Invalid cover color");
+            palette.add((String) color);
+        }
+        return new CoverStyle((Integer) expression, palette);
     }
 
     private static String string(JSONObject object, String key) throws JSONException {

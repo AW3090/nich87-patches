@@ -9,6 +9,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
+import android.graphics.BitmapFactory;
+import android.media.ExifInterface;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
@@ -22,7 +24,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
@@ -36,7 +42,18 @@ public final class SmartPlaylistArtwork extends Fragment {
     private static final Executor WORKER = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     // Main thread only. A reset or newer selection invalidates an unfinished import.
-    private static final Map<String, Object> imports = new HashMap<>();
+    private static final Map<String, Object> imports = new ConcurrentHashMap<>();
+    private static final Map<String, AtomicLong> generations = new ConcurrentHashMap<>();
+
+    private static long bump(String id) {
+        return generations.computeIfAbsent(id, ignored -> new AtomicLong()).incrementAndGet();
+    }
+
+    static long generation(String id) {
+        return generations.getOrDefault(id, new AtomicLong()).get();
+    }
+
+    static long bumpGeneration(String id) { return bump(id); }
 
     private String pendingId;
     private Runnable pendingChanged;
@@ -47,6 +64,7 @@ public final class SmartPlaylistArtwork extends Fragment {
         SmartPlaylistArtwork picker = (SmartPlaylistArtwork) manager.findFragmentByTag(TAG);
         if (picker == null) picker = new SmartPlaylistArtwork();
         if (picker.pendingId != null) return;
+        bump(rule.id);
         try {
             if (!picker.isAdded()) manager.beginTransaction().add(picker, TAG).commitNow();
             picker.pendingId = rule.id;
@@ -85,27 +103,69 @@ public final class SmartPlaylistArtwork extends Fragment {
             failed(context, new IOException("Missing image document"));
             return;
         }
+        submit(context, activity, id, () -> prepare(context, uri), true, null,
+                generations.getOrDefault(id, new AtomicLong()).get(), changed);
+    }
+
+    private interface ImageSource {
+        File stage() throws IOException;
+    }
+
+    /** Takes ownership of the bitmap. Call on the main thread with a dedicated render. */
+    static void publishBitmap(Context context, String id, Bitmap bitmap, Runnable changed) {
+        publishBitmap(context, id, bitmap, null, changed);
+    }
+
+    static void publishBitmap(Context context, String id, Bitmap bitmap, SmartPlaylist.CoverStyle style,
+                              Runnable changed) {
+        publishBitmap(context, id, bitmap, style, style != null, changed);
+    }
+
+    static void publishBitmap(Context context, String id, Bitmap bitmap, SmartPlaylist.CoverStyle style,
+                              boolean updateCover, Runnable changed) {
+        Context app = context.getApplicationContext();
+        Activity activity = context instanceof Activity ? (Activity) context : null;
+        long generation = bump(id);
+        submit(app, activity, id, () -> {
+            try {
+                return stageJpeg(app, bitmap);
+            } finally {
+                bitmap.recycle();
+            }
+        }, updateCover, style, generation, changed);
+    }
+
+    private static void submit(Context context, Activity activity, String id, ImageSource source, Runnable changed) {
+        submit(context, activity, id, source, false, null,
+                generations.getOrDefault(id, new AtomicLong()).get(), changed);
+    }
+
+    private static void submit(Context context, Activity activity, String id, ImageSource source,
+                               boolean updateCover, SmartPlaylist.CoverStyle style, long generation,
+                               Runnable changed) {
         Object token = new Object();
         imports.put(id, token);
         WORKER.execute(() -> {
             try {
-                File staged = prepare(context, uri);
-                MAIN.post(() -> {
+                File staged = source.stage();
+                boolean posted = MAIN.post(() -> {
                     try {
-                        if (!imports.remove(id, token) || !publish(context, id, staged)) return;
+                        if (!imports.remove(id, token) || generations.getOrDefault(id, new AtomicLong()).get() != generation
+                                || !publish(context, id, staged, updateCover, style)) return;
                     } catch (IOException | RuntimeException error) {
                         failed(context, error);
                         return;
                     } finally {
                         staged.delete();
                     }
-                    if (changed != null && !activity.isDestroyed() && !activity.isFinishing()) {
+                    if (changed != null && (activity == null || (!activity.isDestroyed() && !activity.isFinishing()))) {
                         changed.run();
                     } else {
                         // A restored picker has the rule ID but no callback to the original screen.
                         SmartPlaylistStore.artworkChanged();
                     }
                 });
+                if (!posted) staged.delete();
             } catch (IOException | RuntimeException | OutOfMemoryError error) {
                 MAIN.post(() -> {
                     if (imports.remove(id, token)) failed(context, error);
@@ -126,21 +186,65 @@ public final class SmartPlaylistArtwork extends Fragment {
     }
 
     static void remove(Context context, String id) {
+        bump(id);
         imports.remove(id);
         File previous = file(context, id);
         artwork(context).edit().remove(id).apply();
         if (previous != null) previous.delete();
     }
 
+    // Restore publishes on the main thread after writing the rules. Caller cleans up unclaimed staging files.
+    static boolean publishStaged(Context context, String id, File staged) throws IOException {
+        imports.remove(id);
+        return publish(context, id, staged);
+    }
+
+    static void pruneOrphans(Context context, Set<String> keepIds) {
+        imports.keySet().retainAll(keepIds);
+        SharedPreferences prefs = artwork(context);
+        SharedPreferences.Editor editor = prefs.edit();
+        Set<String> keepFiles = new HashSet<>();
+        for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+            if (keepIds.contains(entry.getKey()) && entry.getValue() instanceof String) {
+                keepFiles.add((String) entry.getValue());
+            } else {
+                editor.remove(entry.getKey());
+            }
+        }
+        editor.apply();
+        File[] files = new File(context.getFilesDir(), STORAGE).listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            String name = file.getName();
+            if (name.endsWith(".jpg") && !keepFiles.contains(name) && file.isFile()) file.delete();
+        }
+    }
+
     // Check and publish on the same thread as rule edits and deletions.
     private static boolean publish(Context context, String id, File staged) throws IOException {
+        return publish(context, id, staged, false, null);
+    }
+
+    private static boolean publish(Context context, String id, File staged, boolean updateCover,
+                                   SmartPlaylist.CoverStyle style) throws IOException {
         for (SmartPlaylist rule : SmartPlaylistStore.saved(context)) {
             if (!rule.id.equals(id)) continue;
             File previous = file(context, id);
+            String previousName = artwork(context).getString(id, null);
             // Apple Music caches by URL, so every replacement needs a fresh path.
             File image = new File(staged.getParentFile(), staged.getName().replace(".tmp", ".jpg"));
             if (!staged.renameTo(image)) throw new IOException("Cannot save artwork");
-            artwork(context).edit().putString(id, image.getName()).apply();
+            if (!artwork(context).edit().putString(id, image.getName()).commit()) {
+                image.delete();
+                throw new IOException("Cannot save artwork preferences");
+            }
+            if (updateCover && SmartPlaylistStore.updateById(context, id, r -> r.withCover(style)) == null) {
+                SharedPreferences.Editor rollback = artwork(context).edit();
+                if (previousName == null) rollback.remove(id); else rollback.putString(id, previousName);
+                rollback.commit();
+                image.delete();
+                throw new IOException("Cannot save cover preference");
+            }
             if (previous != null) previous.delete();
             return true;
         }
@@ -150,7 +254,6 @@ public final class SmartPlaylistArtwork extends Fragment {
     private static File prepare(Context context, Uri uri) throws IOException {
         // Snapshot even a non-seekable provider stream before inspecting the image.
         File source = File.createTempFile("artwork", ".tmp", context.getCacheDir());
-        Bitmap bitmap;
         try {
             try (InputStream input = context.getContentResolver().openInputStream(uri);
                  FileOutputStream output = new FileOutputStream(source)) {
@@ -163,24 +266,88 @@ public final class SmartPlaylistArtwork extends Fragment {
                     output.write(buffer, 0, count);
                 }
             }
-            bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(source),
-                    (decoder, info, src) -> crop(decoder, info.getSize().getWidth(), info.getSize().getHeight()));
+            if (isValidSquareJpeg(source)) return copyToStage(context, source);
+            return decodeAndStage(context, source, false);
         } finally {
             source.delete();
         }
+    }
+
+    static File stageEncodedImage(Context context, byte[] encodedBytes) throws IOException {
+        if (encodedBytes == null || encodedBytes.length == 0 || encodedBytes.length > MAX_BYTES) {
+            throw new IOException("Invalid artwork size");
+        }
+        File source = File.createTempFile("artwork", ".tmp", context.getCacheDir());
         try {
-            File directory = new File(context.getFilesDir(), STORAGE);
-            if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("No artwork directory");
-            File staged = File.createTempFile("cover", ".tmp", directory);
-            try (FileOutputStream out = new FileOutputStream(staged)) {
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) throw new IOException("JPEG failed");
-                return staged;
-            } catch (IOException | RuntimeException | OutOfMemoryError error) {
-                staged.delete();
-                throw error;
+            try (FileOutputStream output = new FileOutputStream(source)) {
+                output.write(encodedBytes);
             }
+            if (isValidSquareJpeg(source)) return copyToStage(context, source);
+            return decodeAndStage(context, source, true);
+        } catch (RuntimeException error) {
+            throw new IOException("Invalid artwork", error);
         } finally {
+            source.delete();
+        }
+    }
+
+    private static boolean isValidSquareJpeg(File source) {
+        try {
+            long length = source.length();
+            if (length < 4 || length > MAX_BYTES) return false;
+            try (InputStream input = new java.io.FileInputStream(source)) {
+                if (input.read() != 0xff || input.read() != 0xd8) return false;
+                long skipped = input.skip(length - 2);
+                if (skipped != length - 2 || input.read() != 0xff || input.read() != 0xd9) return false;
+            }
+            ExifInterface exif = new ExifInterface(source.getAbsolutePath());
+            int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED);
+            if (orientation != ExifInterface.ORIENTATION_UNDEFINED && orientation != ExifInterface.ORIENTATION_NORMAL) return false;
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(source.getAbsolutePath(), options);
+            return options.outWidth >= 1 && options.outWidth <= SIZE && options.outWidth == options.outHeight;
+        } catch (IOException | RuntimeException ignored) { return false; }
+    }
+
+    private static File copyToStage(Context context, File source) throws IOException {
+        File directory = new File(context.getFilesDir(), STORAGE);
+        if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) throw new IOException("No artwork directory");
+        File staged = File.createTempFile("cover", ".tmp", directory);
+        try (InputStream input = new java.io.FileInputStream(source); FileOutputStream output = new FileOutputStream(staged)) {
+            input.transferTo(output);
+            return staged;
+        } catch (IOException error) { staged.delete(); throw error; }
+    }
+
+    private static File decodeAndStage(Context context, File source, boolean normalizeSize) throws IOException {
+        Bitmap bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(source),
+                (decoder, info, src) -> crop(decoder, info.getSize().getWidth(), info.getSize().getHeight()));
+        Bitmap square = bitmap;
+        try {
+            // Upscale only after cropping to avoid allocating an unbounded panorama.
+            if (normalizeSize && bitmap.getWidth() != SIZE) {
+                square = Bitmap.createScaledBitmap(bitmap, SIZE, SIZE, true);
+            }
+            return stageJpeg(context, square);
+        } finally {
+            if (square != bitmap) square.recycle();
             bitmap.recycle();
+        }
+    }
+
+    private static File stageJpeg(Context context, Bitmap bitmap) throws IOException {
+        File directory = new File(context.getFilesDir(), STORAGE);
+        if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+            throw new IOException("No artwork directory");
+        }
+        File staged = File.createTempFile("cover", ".tmp", directory);
+        try (FileOutputStream out = new FileOutputStream(staged)) {
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) throw new IOException("JPEG failed");
+            return staged;
+        } catch (IOException | RuntimeException | OutOfMemoryError error) {
+            staged.delete();
+            throw error;
         }
     }
 

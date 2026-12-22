@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -52,6 +53,7 @@ final class SmartPlaylistLibrary implements SmartRules.Metadata {
     static final class Track {
         final Object song;
         final String key;
+        final long persistentId;
         final boolean playable;
 
         String label(String getter) {
@@ -62,19 +64,49 @@ final class SmartPlaylistLibrary implements SmartRules.Metadata {
             }
         }
 
-        private Track(Object song, String key) throws ReflectiveOperationException {
+        private Track(Object song, String key, long persistentId) throws ReflectiveOperationException {
             this.song = song;
             this.key = key;
+            this.persistentId = persistentId;
             playable = Boolean.TRUE.equals(get(song, "isAvailable"))
                     && Boolean.TRUE.equals(get(song, "isPlayableContent"));
         }
     }
 
+    static List<Track> allSongs(MusicLibrary music, AtomicBoolean stop) throws ReflectiveOperationException {
+        SmartPlaylistLibrary index = new SmartPlaylistLibrary();
+        List<String> keys = index.keys(music.songs(), false, stop);
+        List<Track> tracks = new ArrayList<>(index.byKey.size());
+        for (String key : keys) {
+            Track track = index.byKey.remove(key);
+            if (track != null) tracks.add(track);
+        }
+        return tracks;
+    }
+
     static List<Track> read(SmartPlaylist rule, AtomicBoolean stop, long seed)
             throws IOException, ReflectiveOperationException {
-        SmartPlaylistLibrary index = new SmartPlaylistLibrary();
+        return read(rule, stop, seed, true);
+    }
+
+    static List<Track> readUnsorted(SmartPlaylist rule, AtomicBoolean stop, long seed)
+            throws IOException, ReflectiveOperationException {
+        return read(rule, stop, seed, false);
+    }
+
+    static Set<Field> requiredFields(SmartPlaylist rule) {
         Set<Field> fields = rule.snapshot == null
-                ? SmartRules.requiredFields(rule.filter(), rule.limit) : Collections.emptySet();
+                ? SmartRules.requiredFields(rule.filter(), rule.limit) : EnumSet.noneOf(Field.class);
+        if (rule.sort != null && rule.sort.field.requiredMetadataField() != null) {
+            fields.add(rule.sort.field.requiredMetadataField());
+        }
+        return fields;
+    }
+
+    static List<Track> read(SmartPlaylist rule, AtomicBoolean stop, long seed, boolean applyDisplaySort)
+            throws IOException, ReflectiveOperationException {
+        SmartPlaylistLibrary index = new SmartPlaylistLibrary();
+        Set<Field> fields = requiredFields(rule);
         MusicLibrary music = new MusicLibrary(stop, index.metadataReader(fields));
         int revision = (Integer) call(music.nativeLibrary, "libraryRevisionNumber");
         Map<Long, Boolean> inputs = new LinkedHashMap<>();
@@ -97,7 +129,7 @@ final class SmartPlaylistLibrary implements SmartRules.Metadata {
             throw new LibraryFailure("changed");
         }
         music.checkCancelled();
-        return index.resolve(rule, library, sources, seed);
+        return index.resolve(rule, library, sources, seed, applyDisplaySort);
     }
 
     List<String> keys(List<Object> songs, boolean exclusion, AtomicBoolean stop)
@@ -115,18 +147,24 @@ final class SmartPlaylistLibrary implements SmartRules.Metadata {
             // Keep membership independent from availability. A later playlist may
             // contain a playable copy of a track already seen in an earlier list.
             Track known = byKey.get(key);
-            if (known == null || !known.playable) byKey.put(key, new Track(song, key));
+            if (known == null || !known.playable) byKey.put(key, new Track(song, key, pid));
         }
         return keys;
     }
 
     List<Track> resolve(SmartPlaylist rule, List<String> library, Map<Long, List<String>> sources) {
-        return resolve(rule, library, sources, 0);
+        return resolve(rule, library, sources, 0, true);
     }
 
-    private List<Track> resolve(SmartPlaylist rule, List<String> library, Map<Long, List<String>> sources, long seed) {
+    List<Track> resolve(SmartPlaylist rule, List<String> library, Map<Long, List<String>> sources,
+                        long seed, boolean applyDisplaySort) {
         List<String> order = rule.select(library, sources, this, seed);
-        List<Track> result = new ArrayList<>();
+        if (applyDisplaySort && rule.sort != null) {
+            List<String> surviving = new ArrayList<>(order.size());
+            for (String key : order) if (byKey.containsKey(key)) surviving.add(key);
+            order = SmartPlaylist.sortTracks(surviving, rule.sort, this);
+        }
+        List<Track> result = new ArrayList<>(order.size());
         for (String key : order) {
             Track track = byKey.get(key);
             if (track != null) result.add(track);

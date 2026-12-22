@@ -20,6 +20,9 @@ final class SmartPlaylistDraft {
     final boolean creating;
     String name = "";
     final Row root;
+    final SmartPlaylist.DisplaySort sort;
+    final SmartPlaylist.CoverStyle cover;
+    final boolean pinned;
     boolean enabled = true, limited, live = true;
     String amount = "25";
     Unit unit = Unit.ITEMS;
@@ -29,6 +32,9 @@ final class SmartPlaylistDraft {
         creating = source == null;
         id = source == null ? UUID.randomUUID().toString() : source.id;
         root = source == null || source.root == null ? new Row(false) : new Row(source.root);
+        sort = source == null ? null : source.sort;
+        cover = source == null ? null : source.cover;
+        pinned = source != null && source.pinned;
         if (source == null) return;
         name = source.name;
         enabled = source.enabled;
@@ -116,6 +122,10 @@ final class SmartPlaylistDraft {
     }
 
     SmartPlaylist build(Collection<Long> sources) {
+        return build(sources, null);
+    }
+
+    SmartPlaylist build(Collection<Long> sources, List<String> snapshot) {
         Node group = null;
         try {
             if (enabled || !root.children.isEmpty()) group = root.build(enabled ? sources : null);
@@ -123,6 +133,7 @@ final class SmartPlaylistDraft {
             if (enabled) throw error;
         }
         Limit limit = limited ? new Limit(Integer.parseInt(amount), unit, order) : null;
-        return new SmartPlaylist(id, name.trim().isEmpty() ? "…" : name.trim(), group, enabled, limit, null);
+        return new SmartPlaylist(id, name.trim().isEmpty() ? "…" : name.trim(), group, enabled, limit,
+                snapshot, sort, cover, pinned);
     }
 }

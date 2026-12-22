@@ -194,7 +194,9 @@ tasks.named<JavaCompile>("compileTestJava") {
         include("LibraryBackup.java", "LibraryImportPlan.java", "LibraryFailure.java", "DaapCodec.java",
             "LibraryDaap.java", "MusicReflection.java", "MusicLibrary.java", "MetadataField.java", "MetadataCatalog.java", "LibraryMetadata.java",
             "UnavailableModels.java", "UnavailableMatcher.java", "UnavailableCatalog.java", "RecentPlayback.java",
-            "SmartRules.java", "SmartPlaylistDraft.java", "SmartPlaylist.java", "SmartPlaylistExample.java", "SmartPlaylistQueue.java", "SmartPlaylistLibrary.java")
+            "SmartRules.java", "SmartPlaylistDraft.java", "SmartPlaylist.java", "SmartPlaylistPinPolicy.java",
+            "SmartPlaylistDownloadPolicy.java", "SmartPlaylistBackupArchive.java", "SmartPlaylistCollage.java",
+            "SmartPlaylistCoverPalette.java", "SmartPlaylistExample.java", "SmartPlaylistQueue.java", "SmartPlaylistLibrary.java")
     })
     source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/applemusic/lyrics") {
         include("LrclibModels.java", "LrclibMatcher.java", "TrackPickerModel.java", "PlaybackTrackReader.java", "LrclibParser.java", "LrclibApiClient.java",
