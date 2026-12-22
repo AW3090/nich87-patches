@@ -1,3 +1,9 @@
+## [1.14.0-dev.16](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.15...v1.14.0-dev.16) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* apply accent color to search tab ([03d27e0](https://github.com/Nich87/nich87-patches/commit/03d27e0bfcddf1454017ef488fc1aaf3f16635f2))
+
 ## [1.14.0-dev.15](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.14...v1.14.0-dev.15) (2026-12-22)
 
 ### ✨ New Features

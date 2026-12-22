@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-22T12:51:36",
-  "description": "## [1.14.0-dev.15](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.14...v1.14.0-dev.15) (2026-12-22)\n\n### ✨ New Features\n\n* add third-party license notices ([6eb8031](https://github.com/Nich87/nich87-patches/commit/6eb80314b903d1ad1f42ca215918b1764ed2a42c))",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.15/patches-1.14.0-dev.15.mpp",
+  "created_at": "2026-12-22T13:44:47",
+  "description": "## [1.14.0-dev.16](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.15...v1.14.0-dev.16) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* apply accent color to search tab ([03d27e0](https://github.com/Nich87/nich87-patches/commit/03d27e0bfcddf1454017ef488fc1aaf3f16635f2))",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.16/patches-1.14.0-dev.16.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.15"
+  "version": "1.14.0-dev.16"
 }
