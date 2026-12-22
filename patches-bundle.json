@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-22T10:19:50",
-  "description": "## [1.14.0-dev.14](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.13...v1.14.0-dev.14) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* keep full-screen tablet top navigation unscaled and consistent across tabs ([c30267a](https://github.com/Nich87/nich87-patches/commit/c30267a80f221defc77caf4374d6a299a83460b8))",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.14/patches-1.14.0-dev.14.mpp",
+  "created_at": "2026-12-22T12:51:36",
+  "description": "## [1.14.0-dev.15](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.14...v1.14.0-dev.15) (2026-12-22)\n\n### ✨ New Features\n\n* add third-party license notices ([6eb8031](https://github.com/Nich87/nich87-patches/commit/6eb80314b903d1ad1f42ca215918b1764ed2a42c))",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.15/patches-1.14.0-dev.15.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.14"
+  "version": "1.14.0-dev.15"
 }

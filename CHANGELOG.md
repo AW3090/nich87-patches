@@ -1,3 +1,9 @@
+## [1.14.0-dev.15](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.14...v1.14.0-dev.15) (2026-12-22)
+
+### ✨ New Features
+
+* add third-party license notices ([6eb8031](https://github.com/Nich87/nich87-patches/commit/6eb80314b903d1ad1f42ca215918b1764ed2a42c))
+
 ## [1.14.0-dev.14](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.13...v1.14.0-dev.14) (2026-12-22)
 
 ### 🐛 Bug Fixes
