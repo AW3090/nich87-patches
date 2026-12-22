@@ -40,9 +40,9 @@ final class SmartPlaylistDiagramView extends View {
         left.addCircle(-27, 71, 42, Path.Direction.CW);
         right.addCircle(27, 71, 42, Path.Direction.CW);
         lens.op(left, right, Path.Op.INTERSECT);
-        tile.addRoundRect(-50, 32, 50, 110, 20, 20, Path.Direction.CW);
-        note = new SmartPlaylistIcon(Symbol.NOTE, ui.link, 34);
-        note.setBounds(-17, 54, 17, 88);
+        tile.addRoundRect(-39, 32, 39, 110, 18, 18, Path.Direction.CW);
+        note = new SmartPlaylistIcon(Symbol.NOTE, ui.link, 38);
+        note.setBounds(-19, 52, 19, 90);
     }
 
     void show(Mode mode, boolean exclude) {
@@ -79,8 +79,8 @@ final class SmartPlaylistDiagramView extends View {
             }
         }
         if (exclude) {
-            float x = whole ? 43 : shared ? 10 : 54;
-            float y = whole ? 99 : shared ? 94 : 98;
+            float x = whole ? 34 : shared ? 10 : 54;
+            float y = whole ? 101 : shared ? 94 : 98;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(ui.card);
             c.drawCircle(x, y, 17, paint);
