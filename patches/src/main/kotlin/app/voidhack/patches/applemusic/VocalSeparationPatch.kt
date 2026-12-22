@@ -118,7 +118,7 @@ val vocalSeparationPatch = bytecodePatch(
             ),
         ),
     )
-    dependsOn(singStrings, singRuntimeResources, appleMusicSettingsPatch)
+    dependsOn(singStrings, singRuntimeResources, thirdPartyLicensesPatch)
 
     execute {
         enableSettingsEntry("sing")

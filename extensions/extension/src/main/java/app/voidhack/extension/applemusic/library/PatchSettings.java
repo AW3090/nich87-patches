@@ -19,6 +19,8 @@ import app.voidhack.extension.applemusic.font.FontController;
 import app.voidhack.extension.applemusic.glass.GlassSettings;
 import app.voidhack.extension.applemusic.immersive.ImmersiveSettings;
 import app.voidhack.extension.applemusic.lyrics.LrclibController;
+import app.voidhack.extension.applemusic.lyrics.LyricsFeatures;
+import app.voidhack.extension.applemusic.quality.AudioQualityFeatures;
 import app.voidhack.extension.applemusic.quality.BinauralSettings;
 
 import java.lang.ref.WeakReference;
@@ -63,13 +65,15 @@ public final class PatchSettings {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return items;
         try {
             String lyricsTitle = lyrics() ? LrclibController.settingsTitle(activity) : null;
+            List<LicenseDocument> licenses = LicenseDocument.forPatches(
+                    LyricsFeatures.pronunciation(), AudioQualityFeatures.usbDacOutput(), sing());
             if (!hasAppearance(activity) && lyricsTitle == null && !hasAudio()
-                    && !hasLibrary() && !discord()) return items;
+                    && !hasLibrary() && !discord() && licenses.isEmpty()) return items;
 
             Object action = MusicReflection.action(() -> {
                 Activity current = reference.get();
                 if (current != null && !current.isFinishing() && !current.isDestroyed()) {
-                    new Page(current, lyricsTitle);
+                    new Page(current, lyricsTitle, licenses);
                 }
             });
             Object row = MusicReflection.create("com.apple.android.music.settings2.model.b$b$b",
@@ -126,7 +130,7 @@ public final class PatchSettings {
     private static final class Page extends SettingsPage {
         private final LinearLayout body = createScrollBody();
 
-        Page(Activity activity, String lyricsTitle) {
+        Page(Activity activity, String lyricsTitle, List<LicenseDocument> licenses) {
             super(activity, TITLE, backLabel(activity));
             if (hasAppearance(activity)) showAppearance(section("appearance"));
             if (lyricsTitle != null) {
@@ -149,6 +153,9 @@ public final class PatchSettings {
             }
             if (discord()) {
                 entry(section("services"), "Discord Rich Presence", () -> DiscordSettings.open(activity));
+            }
+            if (!licenses.isEmpty()) {
+                entry(section("about"), label(activity, "licenses"), () -> LicensePage.open(activity, licenses));
             }
             body.addView(sectionHeader("GitHub"));
             LinearLayout links = addListGroup(body);

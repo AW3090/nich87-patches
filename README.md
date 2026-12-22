@@ -164,3 +164,6 @@ For bug reports and patch contributions, see [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 Licensed under [GPLv3](LICENSE), with the name restrictions in [NOTICE](NOTICE).
+
+See [Third-party licenses and credits](THIRD_PARTY_LICENSES.md) for bundled components and optional downloads.
+In Apple Music, open **Settings → Nich87 Patches → Third-party licenses** to see the notices for the patches you applied.
