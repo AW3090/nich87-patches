@@ -1,3 +1,9 @@
+## [1.14.0-dev.18](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.17...v1.14.0-dev.18) (2026-12-22)
+
+### ✨ New Features
+
+* adopt cover accent background and full-bleed headers for smart playlists ([f570f93](https://github.com/Nich87/nich87-patches/commit/f570f9371827c54c7c4dbebf20ffc9375281607e))
+
 ## [1.14.0-dev.17](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.16...v1.14.0-dev.17) (2026-12-22)
 
 ### 🐛 Bug Fixes

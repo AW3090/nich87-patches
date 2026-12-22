@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-22T21:40:16",
-  "description": "## [1.14.0-dev.17](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.16...v1.14.0-dev.17) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* use independent Liquid Glass backdrops for minimized bottom bar ([430d422](https://github.com/Nich87/nich87-patches/commit/430d422cddf80dfb5950bf05f7a01d41d7444617)), closes [#71](https://github.com/Nich87/nich87-patches/issues/71)",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.17/patches-1.14.0-dev.17.mpp",
+  "created_at": "2026-12-22T22:39:10",
+  "description": "## [1.14.0-dev.18](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.17...v1.14.0-dev.18) (2026-12-22)\n\n### ✨ New Features\n\n* adopt cover accent background and full-bleed headers for smart playlists ([f570f93](https://github.com/Nich87/nich87-patches/commit/f570f9371827c54c7c4dbebf20ffc9375281607e))",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.18/patches-1.14.0-dev.18.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.17"
+  "version": "1.14.0-dev.18"
 }
