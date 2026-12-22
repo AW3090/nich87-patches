@@ -756,7 +756,13 @@ private val tabletNowPlayingResources = resourcePatch {
                 document(destination).use { landscape ->
                     for (dimen in source.documentElement.children()) {
                         val name = dimen.getAttribute("name")
-                        if (name.startsWith("mini_player_") || name == "miniplayer_height") {
+                        // The bottom tabs disappear in every landscape layout, even below 830dp.
+                        if (name == "miniplayer_to_navtabs_spacing") {
+                            document("res/values-land/dimens.xml").use { values ->
+                                values.documentElement.appendChild(values.importNode(dimen, true))
+                            }
+                            source.documentElement.removeChild(dimen)
+                        } else if (name.startsWith("mini_player_") || name == "miniplayer_height") {
                             if (width != "w600dp" || name != "mini_player_max_width") {
                                 landscape.documentElement.appendChild(landscape.importNode(dimen, true))
                             }
