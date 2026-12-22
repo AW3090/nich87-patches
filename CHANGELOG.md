@@ -1,3 +1,9 @@
+## [1.14.0-dev.17](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.16...v1.14.0-dev.17) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* use independent Liquid Glass backdrops for minimized bottom bar ([430d422](https://github.com/Nich87/nich87-patches/commit/430d422cddf80dfb5950bf05f7a01d41d7444617)), closes [#71](https://github.com/Nich87/nich87-patches/issues/71)
+
 ## [1.14.0-dev.16](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.15...v1.14.0-dev.16) (2026-12-22)
 
 ### 🐛 Bug Fixes
