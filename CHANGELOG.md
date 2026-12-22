@@ -1,3 +1,9 @@
+## [1.14.0-dev.19](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.18...v1.14.0-dev.19) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* preserve mini-player bottom navigation spacing in wide portrait windows ([25b372a](https://github.com/Nich87/nich87-patches/commit/25b372a4d718a024cc020c4cd22d6a400d1b02cc))
+
 ## [1.14.0-dev.18](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.17...v1.14.0-dev.18) (2026-12-22)
 
 ### ✨ New Features
