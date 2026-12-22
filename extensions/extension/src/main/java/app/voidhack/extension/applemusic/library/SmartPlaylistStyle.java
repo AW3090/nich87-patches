@@ -87,6 +87,15 @@ final class SmartPlaylistStyle {
         return text;
     }
 
+    void placeholder(ImageView image, int size) {
+        int id = activity.getResources().getIdentifier("placeholder_emptyplaylist", "drawable", activity.getPackageName());
+        int inset = id == 0 ? size / 3 : 0;
+        image.setPadding(inset, inset, inset, inset);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if (id != 0) image.setImageResource(id);
+        else image.setImageDrawable(new SmartPlaylistIcon(Symbol.LIST, secondary, size));
+    }
+
     ImageView icon(Symbol symbol, int color, int size, int box) {
         ImageView view = new ImageView(activity);
         view.setImageDrawable(new SmartPlaylistIcon(symbol, color, dp(size)));

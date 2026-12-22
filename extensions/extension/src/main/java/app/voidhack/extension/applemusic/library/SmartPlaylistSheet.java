@@ -23,12 +23,26 @@ final class SmartPlaylistSheet {
     static final class Action {
         final Symbol icon;
         final String key;
+        final String subtitle;
+        final boolean checked;
         final Runnable run;
 
         Action(Symbol icon, String key, Runnable run) {
+            this(icon, key, null, false, run);
+        }
+
+        Action(Symbol icon, String key, String subtitle, boolean checked, Runnable run) {
             this.icon = icon;
             this.key = key;
+            this.subtitle = subtitle;
+            this.checked = checked;
             this.run = run;
+        }
+
+        String hint(Activity activity) {
+            if (icon == Symbol.ADD) return LibraryStrings.text(activity, "smart_regular_hint");
+            if (icon == Symbol.SMART) return LibraryStrings.text(activity, "smart_create_hint");
+            return null;
         }
     }
 
@@ -88,19 +102,30 @@ final class SmartPlaylistSheet {
         if (!ready(activity)) return;
         SmartPlaylistSheet sheet = new SmartPlaylistSheet(activity);
         if (rule != null) {
-            sheet.row(Symbol.GEAR, rule.name,
-                    rule.ruleDetails((key, args) -> LibraryStrings.text(activity, "smart_" + key, args)), null);
+            sheet.row(Symbol.LIST, rule.name,
+                    rule.ruleDetails((key, args) -> LibraryStrings.text(activity, "smart_" + key, args)), false, null);
         }
-        for (Action action : actions) {
-            String hint = action.icon == Symbol.ADD ? "smart_regular_hint"
-                    : action.icon == Symbol.SMART ? "smart_create_hint" : null;
-            sheet.row(action.icon, LibraryStrings.text(activity, action.key),
-                    hint == null ? null : LibraryStrings.text(activity, hint), action.run);
-        }
-        sheet.show(null);
+        sheet.actions(actions);
     }
 
-    private void row(Symbol symbol, String title, String detail, Runnable action) {
+    static void showSort(Activity activity, Action[] actions) {
+        if (!ready(activity)) return;
+        SmartPlaylistSheet sheet = new SmartPlaylistSheet(activity);
+        sheet.row(Symbol.SORT, LibraryStrings.text(activity, "smart_sort_title"), null, false, null);
+        sheet.actions(actions);
+    }
+
+    private void actions(Action[] actions) {
+        Activity activity = ui.activity;
+        for (Action action : actions) {
+            row(action.icon, LibraryStrings.text(activity, action.key),
+                    action.subtitle != null ? action.subtitle : action.hint(activity),
+                    action.checked, action.run);
+        }
+        show(null);
+    }
+
+    private void row(Symbol symbol, String title, String detail, boolean checked, Runnable action) {
         boolean header = action == null;
         boolean delete = symbol == Symbol.DELETE;
         if (card.getChildCount() > 1) ui.divide(card, delete || card.getChildCount() == 2 ? 20 : 56);
@@ -110,6 +135,10 @@ final class SmartPlaylistSheet {
         int color = delete ? ui.coral : ui.primary;
         ImageView icon = ui.icon(symbol, header ? ui.link : color, 20, header ? 36 : 20);
         if (header) icon.setBackground(ui.shape(SmartPlaylistStyle.tint(ui.accent, 36), 10, 0));
+        if (header && symbol == Symbol.LIST) {
+            ui.placeholder(icon, ui.dp(36));
+            icon.setClipToOutline(true);
+        }
         row.addView(icon);
         LinearLayout copy = ui.group(true);
         copy.setPaddingRelative(ui.dp(15), 0, 0, 0);
@@ -120,6 +149,10 @@ final class SmartPlaylistSheet {
             copy.addView(subtitle);
         }
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        if (checked) {
+            row.setSelected(true);
+            row.addView(ui.icon(Symbol.CHECK, ui.link, 18, 24));
+        }
         if (!header) activate(row, action);
         card.addView(row);
     }
@@ -132,6 +165,18 @@ final class SmartPlaylistSheet {
             dialog.dismiss();
             if (ready(ui.activity)) action.run();
         });
+    }
+
+    static void showNotice(Activity activity, String title, String message) {
+        if (!ready(activity)) return;
+        SmartPlaylistSheet sheet = new SmartPlaylistSheet(activity);
+        sheet.row(Symbol.PIN, LibraryStrings.text(activity, title), LibraryStrings.text(activity, message), false, null);
+        SmartPlaylistStyle ui = sheet.ui;
+        LinearLayout body = ui.group(true);
+        body.setPadding(ui.dp(18), ui.dp(8), ui.dp(18), ui.dp(8));
+        sheet.button(body, activity.getString(android.R.string.ok), ui.divider, ui.link, () -> {});
+        sheet.card.addView(body);
+        sheet.show(null);
     }
 
     static Dialog showConfirm(Activity activity, String title, String message, boolean delete,

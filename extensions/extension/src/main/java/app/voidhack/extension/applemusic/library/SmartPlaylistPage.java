@@ -53,6 +53,36 @@ abstract class SmartPlaylistPage extends SettingsPage {
                 Gravity.CENTER_VERTICAL | (symbol == Symbol.BACK ? Gravity.START : Gravity.END)));
     }
 
+    final View coverToolbar(String titleKey, Runnable apply) {
+        // Replace the page's back navigation with paired modal controls.
+        root.removeViewAt(0);
+        LinearLayout bar = ui.group(false);
+        root.addView(bar, 0, new LinearLayout.LayoutParams(-1, dp(58)));
+        bar.addView(control(Symbol.CLEAR, activity.getString(android.R.string.cancel), dialog::dismiss));
+        TextView title = text(label(titleKey), 17, true, ui.primary);
+        title.setGravity(Gravity.CENTER);
+        title.setSingleLine();
+        fit(title, 12, 17);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -1, 1));
+        View done = control(Symbol.CHECK, label("cover_apply"), apply);
+        bar.addView(done);
+        return done;
+    }
+
+    private View control(Symbol symbol, String description, Runnable run) {
+        boolean done = symbol == Symbol.CHECK;
+        FrameLayout target = new FrameLayout(activity);
+        target.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(52)));
+        ImageView icon = ui.icon(symbol, done ? Color.WHITE : ui.primary, 22, 36);
+        icon.setBackground(ui.shape(done ? ui.accent : ui.card, 18, done ? 0 : ui.rim));
+        target.addView(icon, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        target.setForeground(ui.button(Color.TRANSPARENT, 26, 0));
+        target.setContentDescription(description);
+        target.setFocusable(true);
+        target.setOnClickListener(v -> run.run());
+        return target;
+    }
+
     private void fit(TextView view, int min, int max) {
         if (Build.VERSION.SDK_INT >= 26) {
             view.setAutoSizeTextTypeUniformWithConfiguration(dp(min),

@@ -11,7 +11,7 @@ import android.graphics.drawable.Drawable;
 final class SmartPlaylistIcon extends Drawable {
     enum Symbol {
         BACK, HELP, SEARCH, CLEAR, PLAY, SHUFFLE, EDIT, DELETE, LIST, ADD, SMART, GEAR,
-        COMBINE, SHARED, MINUS, NOTE, PHOTO, CHECK
+        COMBINE, SHARED, MINUS, NOTE, PHOTO, CHECK, SORT, PIN, UNPIN, BACKUP, RESTORE
     }
 
     private final Symbol symbol;
@@ -141,6 +141,41 @@ final class SmartPlaylistIcon extends Drawable {
                 c.drawCircle(10, 10, 8, pen);
                 line(c, 6, 10, 14, 10);
                 break;
+            case SORT:
+                line(c, 5, 3, 5, 17);
+                line(c, 2, 14, 5, 17);
+                line(c, 8, 14, 5, 17);
+                line(c, 10, 4, 18, 4);
+                line(c, 10, 9, 16, 9);
+                line(c, 10, 14, 14, 14);
+                break;
+            case PIN:
+            case UNPIN:
+                path.moveTo(5.5f, 2.5f);
+                path.lineTo(14.5f, 2.5f);
+                path.lineTo(13.5f, 8);
+                path.quadTo(16, 9.5f, 16, 12);
+                path.lineTo(4, 12);
+                path.quadTo(4, 9.5f, 6.5f, 8);
+                path.close();
+                c.drawPath(path, pen);
+                line(c, 10, 12, 10, 18);
+                if (symbol == Symbol.UNPIN) line(c, 2, 2, 18, 18);
+                break;
+            case BACKUP:
+            case RESTORE:
+                path.moveTo(2.5f, 12);
+                path.lineTo(2.5f, 15);
+                path.quadTo(2.5f, 17.5f, 5, 17.5f);
+                path.lineTo(15, 17.5f);
+                path.quadTo(17.5f, 17.5f, 17.5f, 15);
+                path.lineTo(17.5f, 12);
+                c.drawPath(path, pen);
+                if (symbol == Symbol.RESTORE) c.scale(1, -1, 10, 7.5f);
+                line(c, 10, 2, 10, 13);
+                line(c, 6, 6, 10, 2);
+                line(c, 14, 6, 10, 2);
+                break;
             case PHOTO:
                 c.drawRoundRect(2, 3, 18, 17, 2, 2, pen);
                 c.drawCircle(7, 8, 1.5f, pen);
@@ -148,13 +183,24 @@ final class SmartPlaylistIcon extends Drawable {
                 line(c, 12, 8, 18, 14);
                 break;
             case NOTE:
-                line(c, 7, 15, 7, 5);
-                line(c, 17, 13, 17, 3);
-                pen.setStrokeWidth(3);
-                line(c, 7.6f, 5.5f, 16.4f, 3.5f);
                 pen.setStyle(Paint.Style.FILL);
-                c.drawOval(1, 12.5f, 8, 18, pen);
-                c.drawOval(11, 10.5f, 18, 16, pen);
+                path.moveTo(5.7f, 4.4f);
+                path.lineTo(17.3f, 2.1f);
+                path.lineTo(17.3f, 13.4f);
+                path.lineTo(15.7f, 13.4f);
+                path.lineTo(15.7f, 5.1f);
+                path.lineTo(7.3f, 6.8f);
+                path.lineTo(7.3f, 15.4f);
+                path.lineTo(5.7f, 15.4f);
+                path.close();
+                c.drawPath(path, pen);
+                for (int i = 0; i < 2; i++) {
+                    c.save();
+                    c.translate(4.7f + 10 * i, 15.6f - 2 * i);
+                    c.rotate(-18);
+                    c.drawOval(-2.6f, -1.95f, 2.6f, 1.95f, pen);
+                    c.restore();
+                }
                 break;
             case CHECK:
                 path.moveTo(3, 10);
@@ -178,5 +224,6 @@ final class SmartPlaylistIcon extends Drawable {
 
     @Override public void setAlpha(int alpha) { pen.setAlpha(alpha); invalidateSelf(); }
     @Override public void setColorFilter(ColorFilter filter) { pen.setColorFilter(filter); invalidateSelf(); }
+    @SuppressWarnings("deprecation") // Required by Drawable on older Android releases.
     @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
 }

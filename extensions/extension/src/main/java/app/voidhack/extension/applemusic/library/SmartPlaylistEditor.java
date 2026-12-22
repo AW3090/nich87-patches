@@ -47,6 +47,7 @@ final class SmartPlaylistEditor extends SmartPlaylistPage {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final SmartPlaylistDraft draft;
+    private final String originalName;
     private final Consumer<SmartPlaylist> save;
     private final LinearLayout form = ui.group(true);
     private final TextView status = text("", 13, false, ui.secondary);
@@ -66,6 +67,7 @@ final class SmartPlaylistEditor extends SmartPlaylistPage {
     SmartPlaylistEditor(Activity activity, SmartPlaylist rule, Consumer<SmartPlaylist> save, Runnable onAbandon) {
         super(activity, rule == null ? "create" : "edit");
         this.save = save;
+        originalName = rule == null ? null : rule.name;
         draft = rotated != null && (rule == null ? rotated.creating : rotated.id.equals(rule.id))
                 ? rotated : new SmartPlaylistDraft(rule);
         rotated = null;
@@ -495,12 +497,12 @@ final class SmartPlaylistEditor extends SmartPlaylistPage {
         else preview.setText(label("preview_busy"));
         worker.execute(() -> {
             try {
-                List<SmartPlaylistLibrary.Track> tracks = SmartPlaylistLibrary.read(rule, stop, seed);
+                List<SmartPlaylistLibrary.Track> tracks = writing ? SmartPlaylistLibrary.readUnsorted(rule, stop, seed) : SmartPlaylistLibrary.read(rule, stop, seed);
                 if (stop.get()) return;
                 if (writing) {
                     List<String> ids = new ArrayList<>(tracks.size());
                     for (SmartPlaylistLibrary.Track track : tracks) ids.add(track.key);
-                    SmartPlaylist frozen = new SmartPlaylist(rule.id, rule.name, rule.root, rule.enabled, rule.limit, ids);
+                    SmartPlaylist frozen = rule.withSnapshot(ids);
                     post(() -> {
                         if (!stop.get()) finish(frozen);
                     });
@@ -526,6 +528,23 @@ final class SmartPlaylistEditor extends SmartPlaylistPage {
     }
 
     private void finish(SmartPlaylist rule) {
+        if (originalName != null && !originalName.equals(rule.name) && rule.cover != null) {
+            submit.setEnabled(false);
+            submit.setText(label("saving"));
+            SmartPlaylistCoverPicker.rerenderBeforeSave(activity.getApplicationContext(), rule,
+                    () -> finishSaved(rule), () -> {
+                        if (!cancelled.get()) {
+                            changed();
+                            notifyUser("failed");
+                        }
+                    });
+            return;
+        }
+        finishSaved(rule);
+    }
+
+    private void finishSaved(SmartPlaylist rule) {
+        if (cancelled.get()) return;
         saved = true;
         dialog.dismiss();
         save.accept(rule);

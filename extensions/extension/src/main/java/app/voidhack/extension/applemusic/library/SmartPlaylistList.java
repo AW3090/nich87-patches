@@ -8,6 +8,7 @@ import android.util.Log;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -15,6 +16,8 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +35,18 @@ public final class SmartPlaylistList {
     private static final Map<Object, Long> loaded = new WeakHashMap<>();
     private static final Map<Object, Boolean> nativeCreation = new WeakHashMap<>();
     private static Object bypass;
+    private static final SmartPlaylistStore.Listener LISTENER = () -> {
+        synchronized (sources) {
+            for (SmartPlaylistList list : new ArrayList<>(sources.values())) {
+                Object model = list.model.get();
+                if (model != null) reload(model, true);
+            }
+        }
+    };
+
+    static {
+        SmartPlaylistStore.addListener(LISTENER);
+    }
 
     private final WeakReference<Object> model;
     private final String search;
@@ -62,12 +77,15 @@ public final class SmartPlaylistList {
                 return;
             }
             Context context = (Context) call(model, "getContext");
+            SmartPlaylistPins.capture(context);
             SmartPlaylistList list = new SmartPlaylistList(model, search);
             for (SmartPlaylist rule : SmartPlaylistStore.saved(context)) {
-                if (!rule.matches(search)) continue;
-                list.items.add(playlist(context, rule));
-                list.rules.add(rule);
+                if (rule.matches(search)) list.rules.add(rule);
             }
+            Map<String, Integer> rank = new HashMap<>();
+            for (String id : SmartPlaylistStore.pinnedOrder(context)) rank.put(id, rank.size());
+            list.rules.sort(Comparator.comparingInt(rule -> rank.getOrDefault(rule.id, Integer.MAX_VALUE)));
+            for (SmartPlaylist rule : list.rules) list.items.add(playlist(context, rule));
             synchronized (sources) {
                 sources.put(source, list);
                 loaded.put(model, list.revision);
@@ -83,13 +101,31 @@ public final class SmartPlaylistList {
         call(item, "setId", rule.itemId());
         call(item, "setPersistentId", 0L);
         call(item, "setTitle", rule.htmlTitle());
-        call(item, "setSubTitle", rule.subtitle((key, args) -> LibraryStrings.text(context, "smart_" + key, args)));
-        call(item, "setSmart", true);
+        String details = rule.subtitle((key, args) -> LibraryStrings.text(context, "smart_" + key, args));
+        if (rule.pinned) {
+            details = LibraryStrings.text(context, "smart_pinned_badge") + " · " + details;
+            try {
+                call(item, "setPinned", true);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // The legacy row model on some builds has no pinned flag.
+            }
+        }
+        call(item, "setSubTitle", details);
+        call(item, "setSmart", false);
+        call(item, "setOwner", false);
         call(item, "setIsFolder", false);
         call(item, "setInLibrary", true);
         call(item, "setEditable", false);
         call(item, "setShareable", false);
-        call(item, "setImageUrl", SmartPlaylistStore.artworkUrl(context, rule));
+        String coverUrl = SmartPlaylistStore.artworkUrl(context, rule);
+        call(item, "setImageUrl", coverUrl);
+        if (coverUrl != null) {
+            try {
+                call(item, "setArtworkToken", coverUrl);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Older row models do not expose the artwork token.
+            }
+        }
         return item;
     }
 
@@ -177,15 +213,22 @@ public final class SmartPlaylistList {
     }
 
     public static void prepare(Object fragment, Object model, Menu menu) {
-        nativeCreation.remove(fragment);
         try {
-            if (!eligible(model)) return;
+            if (!eligible(model)) {
+                nativeCreation.remove(fragment);
+                return;
+            }
             MenuItem item = menu.findItem(newPlaylist((Context) call(model, "getContext")));
             if (item == null) return;
-            nativeCreation.put(fragment, item.isVisible());
-            if (item.isVisible()) return;
-            Object library = MusicLibrary.sharedLibrary();
-            if (library != null && (Boolean) call(library, "isReady")) item.setVisible(true);
+            // A guest menu can be prepared before the account's library finishes loading.
+            // Leave that result pending so a tap can ask Apple again, without enabling
+            // a disabled command or treating our own forced visibility as availability.
+            if (item.isEnabled() && !item.isVisible() && !LibraryDownloads.ready()) {
+                nativeCreation.remove(fragment);
+            } else {
+                nativeCreation.put(fragment, item.isVisible() && item.isEnabled());
+            }
+            item.setVisible(true).setEnabled(true);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "Cannot prepare playlist menu", error);
         }
@@ -196,13 +239,7 @@ public final class SmartPlaylistList {
         try {
             Activity activity = (Activity) call(fragment, "requireActivity");
             if (item.getItemId() != newPlaylist(activity) || !eligible(model)) return false;
-            Boolean available = nativeCreation.get(fragment);
-            if (available == null) return false;
-            if (available) {
-                chooser(activity, fragment, model, item, () -> call(fragment, "onOptionsItemSelected", item));
-            } else {
-                create(activity, model, (View) call(fragment, "requireView"));
-            }
+            chooser(activity, fragment, model, item, () -> call(fragment, "onOptionsItemSelected", item));
             return true;
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w(TAG, "Cannot open playlist menu", error);
@@ -224,10 +261,27 @@ public final class SmartPlaylistList {
         }
     }
 
+    private static boolean canCreate(Activity activity, Object fragment, View root) {
+        try {
+            Boolean available = nativeCreation.get(fragment);
+            if (available != null) return available;
+            if (!LibraryDownloads.ready()) return false;
+            // Probe only new_playlist. No overflow observer or changes to the visible toolbar.
+            Menu menu = new PopupMenu(activity, root).getMenu();
+            MenuItem item = menu.add(0, newPlaylist(activity), 0, "").setVisible(false);
+            call(fragment, "voidhackPrepareNativePlaylistMenu", menu);
+            return item.isVisible() && item.isEnabled();
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            Log.w(TAG, "Cannot refresh playlist creation availability", error);
+            return false;
+        }
+    }
+
     private static void chooser(Activity activity, Object fragment, Object model, Object action,
                                 MusicReflection.Action original) throws ReflectiveOperationException {
         View root = (View) call(fragment, "requireView");
-        SmartPlaylistSheet.showActions(activity, null, new Action(Symbol.ADD, "smart_new_regular", () -> {
+        ArrayList<Action> options = new ArrayList<>();
+        if (canCreate(activity, fragment, root)) options.add(new Action(Symbol.ADD, "smart_new_regular", () -> {
             bypass = action;
             try {
                 original.run();
@@ -236,7 +290,14 @@ public final class SmartPlaylistList {
             } finally {
                 bypass = null;
             }
-        }), new Action(Symbol.SMART, "smart_create", () -> create(activity, model, root)));
+        }));
+        options.add(new Action(Symbol.SMART, "smart_create", () -> create(activity, model, root)));
+        if (!SmartPlaylistStore.saved(activity).isEmpty()) {
+            options.add(new Action(Symbol.BACKUP, "smart_backup_export", () -> SmartPlaylistBackup.exportAll(activity)));
+        }
+        options.add(new Action(Symbol.RESTORE, "smart_backup_import",
+                () -> SmartPlaylistBackup.importBackup(activity, () -> reload(model, true))));
+        SmartPlaylistMenu.showOptions(activity, null, options.toArray(new Action[0]));
     }
 
     private static void create(Activity activity, Object model, View root) {
