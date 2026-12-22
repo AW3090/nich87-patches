@@ -76,8 +76,7 @@ public final class WindowLayout {
     }
 
     public static float topNavPadding(float padding) {
-        // Leave room for the 38dp circles without scaling down the labels a second time.
-        return tabletLayout ? Math.min(padding, Math.max(4f, padding - (472f - widthDp) / 7f)) : padding;
+        return tabletLayout ? SplitControlsPolicy.topNavPadding(widthDp, padding) : padding;
     }
 
     private static SplitControlsPolicy.HeaderFit compactAlbum() {
@@ -164,6 +163,8 @@ public final class WindowLayout {
         String pkg = root.getContext().getPackageName();
         View bar = root.findViewById(root.getResources().getIdentifier("top_nav_blur", "id", pkg));
         if (bar == null || !(bar.getParent() instanceof View row) || row == root) return;
+        View tabs = row.findViewById(root.getResources().getIdentifier("top_nav_tabs", "id", pkg));
+        if (tabs == null) return;
         int toolbarId = root.getResources().getIdentifier("floating_app_bar_container", "id", pkg);
         int optionId = root.getResources().getIdentifier("option_button_blur", "id", pkg);
         // Interop views can be placed after global layout. Cache only page toolbars,
@@ -197,7 +198,8 @@ public final class WindowLayout {
 
             @Override public boolean onPreDraw() {
                 if ((!dirty && toolbars.isEmpty()) || !row.isShown() || bar.getWidth() <= 0
-                        || bar.getHeight() <= 0 || !(row.getParent() instanceof View parent)) return true;
+                        || bar.getHeight() <= 0 || tabs.getHeight() <= 0
+                        || !(row.getParent() instanceof View parent)) return true;
                 dirty = false;
                 View window = root.getRootView();
                 int width = window.getWidth();
@@ -208,10 +210,8 @@ public final class WindowLayout {
                 float density = row.getResources().getDisplayMetrics().density;
                 SplitControlsPolicy.NavigationRegion region = new SplitControlsPolicy.NavigationRegion(
                         width, safe.left, safe.right, density, row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
-                float centerSum = 0f;
-                float heightSum = 0f;
-                int count = 0;
-                for (int i = toolbars.size() - 1; i >= 0 && count == 0; i--) {
+                boolean found = false;
+                for (int i = toolbars.size() - 1; i >= 0 && !found; i--) {
                     View toolbar = toolbars.get(i);
                     if (optionId == 0 || !visible(toolbar)) continue;
                     actions.clear();
@@ -223,10 +223,8 @@ public final class WindowLayout {
                         action.getLocationInWindow(location);
                         int x = location[0], y = location[1];
                         if (x < 0 || x + w > width || y < 0 || y + h > safe.top + 140 * density) continue;
-                        region.includeAction(x, x + w);
-                        centerSum += y + h / 2f;
-                        heightSum += h;
-                        count++;
+                        region.includeAction(x, x + w, h);
+                        found = true;
                     }
                 }
                 // Read layout offsets, excluding both our preceding fit and GlassTopNav's
@@ -235,15 +233,8 @@ public final class WindowLayout {
                 float pivotX = bar.getLeft() - row.getScrollX() + bar.getWidth() / 2f;
                 float pivotY = bar.getTop() - row.getScrollY() + bar.getHeight() / 2f;
                 int left = location[0] + row.getLeft() - parent.getScrollX() + bar.getLeft() - row.getScrollX();
-                float centerY = location[1] + row.getTop() - parent.getScrollY() + pivotY;
-                // Compose-only toolbars expose no option views. Snap the fallback's top
-                // to a pixel boundary so the 38dp surface doesn't span an extra scanline.
-                float diameter = count == 0 ? Math.round(38 * density) : heightSum / count;
-                float actionCenter = count == 0
-                        ? (float) Math.floor(centerY + 4 * density - diameter / 2f) + diameter / 2f
-                        : centerSum / count;
-                SplitControlsPolicy.NavigationFit fit = new SplitControlsPolicy.NavigationFit(
-                        left, left + bar.getWidth(), region, centerY, actionCenter, bar.getHeight(), diameter);
+                SplitControlsPolicy.NavigationFit fit = region.fit(
+                        left, bar.getWidth(), bar.getHeight(), tabs.getHeight(), window.getHeight());
                 if (Math.abs(row.getPivotX() - pivotX) > .25f) row.setPivotX(pivotX);
                 if (Math.abs(row.getPivotY() - pivotY) > .25f) row.setPivotY(pivotY);
                 if (Math.abs(row.getScaleX() - fit.scale) > .001f) row.setScaleX(fit.scale);

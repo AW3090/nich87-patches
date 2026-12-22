@@ -18,6 +18,88 @@ public class SplitControlsPolicyTest {
     }
 
     @Test
+    public void roomyTabletsKeepStockNavigationAndCollectionHeadersAcrossPages() {
+        for (int[] display : new int[][]{
+                {2960, 1848, 295}, {1920, 1080, 160}, {1920, 1080, 240}, {2560, 1600, 320}}) {
+            int width = display[0], height = display[1];
+            float density = display[2] / 160f;
+            assertFalse(SplitControlsPolicy.compactNavigation(width / density, height / density));
+            assertEquals(20f, SplitControlsPolicy.topNavPadding(width / density, 20f), 0f);
+            var header = new SplitControlsPolicy.HeaderFit(true, width / density, height / density - 200);
+            assertFalse(header.compact);
+            assertFalse(header.headerFirst);
+            int bar = Math.round(433 * density);
+            for (int action : new int[]{38, 40, 0}) {
+                var region = navigationRegion(width, density, action);
+                var fit = region.fit((width - bar) / 2, bar, Math.round(48 * density),
+                        Math.round(64 * density), height);
+                assertEquals(1f, fit.scale, 0f);
+                assertEquals(0f, fit.offset, 0f);
+                assertEquals(0f, fit.offsetY, 0f);
+                assertTrue(fit.clearsActions);
+            }
+        }
+    }
+
+    @Test
+    public void compactNavigationUsesBothWindowDimensionsAndTheActualTabsHeight() {
+        assertTrue(SplitControlsPolicy.compactNavigation(719, 600));
+        assertTrue(SplitControlsPolicy.compactNavigation(720, 479));
+        assertFalse(SplitControlsPolicy.compactNavigation(720, 480));
+        var split = navigationRegion(640, 1, 40).fit(110, 420, 48, 64, 600);
+        assertEquals(38f / 48, split.scale, 0f);
+        assertEquals(0f, split.offsetY, 0f);
+        var crowded = navigationRegion(800, 1, 0).fit(-20, 840, 48, 64, 600);
+        assertEquals(638f / 840, crowded.scale, 0f);
+        assertEquals(0f, crowded.offsetY, 0f);
+        assertTrue(crowded.clearsActions);
+        var wide = navigationRegion(1024, 1, 40).fit(300, 424, 48, 56, 500);
+        assertEquals(1f, wide.scale, 0f);
+        assertEquals(4f, wide.offsetY, 0f);
+        var small = navigationRegion(640, 1, 36).fit(110, 420, 48, 56, 400);
+        assertEquals(36f / 48, small.scale, 0f);
+    }
+
+    @Test
+    public void compactPhonePillStaysAtTheSamePositionAndDiameterOnEveryTab() {
+        // Width, height, dpi and unscaled pill width. The first two are emulator measurements.
+        for (int[] display : new int[][]{
+                {1080, 680, 400, 827}, {1256, 999, 476, 978},
+                {1012, 759, 257, 675}, {2412, 1080, 560, 1470}}) {
+            int width = display[0], height = display[1];
+            float density = display[2] / 160f;
+            assertTrue(SplitControlsPolicy.compactNavigation(width / density, height / density));
+            int bar = display[3], barHeight = Math.round(48 * density);
+            int tabsHeight = Math.round(56 * density), diameter = Math.round(38 * density);
+            float center = Math.round((tabsHeight - barHeight) / 2f) + barHeight / 2f;
+            float expectedCenter = (Math.round(64 * density) - diameter) / 2 + diameter / 2f;
+            var reference = navigationRegion(width, density, 0).fit(
+                    (width - bar) / 2, bar, barHeight, tabsHeight, height);
+            // Home, New, Radio, Library, Search and the album detail page.
+            for (int action : new int[]{40, 40, 40, 0, 0, 38}) {
+                var fit = navigationRegion(width, density, action).fit(
+                        (width - bar) / 2, bar, barHeight, tabsHeight, height);
+                assertEquals(diameter, barHeight * fit.scale, .001f);
+                assertEquals(expectedCenter, center + fit.offsetY, 0f);
+                assertEquals(reference.scale, fit.scale, 0f);
+                assertEquals(reference.offset, fit.offset, 0f);
+                assertEquals(reference.offsetY, fit.offsetY, 0f);
+                assertTrue(fit.clearsActions);
+            }
+        }
+    }
+
+    private static SplitControlsPolicy.NavigationRegion navigationRegion(int width, float density, int action) {
+        var region = new SplitControlsPolicy.NavigationRegion(width, 0, 0, density, false);
+        if (action > 0) {
+            int size = Math.round(action * density);
+            float right = width - 10 * density;
+            region.includeAction(right - size, right, size);
+        }
+        return region;
+    }
+
+    @Test
     public void keepsRoomyTabsCenteredAndShiftsBeforeShrinking() {
         var roomy = new SplitControlsPolicy.NavigationFit(1113, 231, 882, 0, 0, 1.75f, false);
         assertEquals(1f, roomy.scale, 0f);

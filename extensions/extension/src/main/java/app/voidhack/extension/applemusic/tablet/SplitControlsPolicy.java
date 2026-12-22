@@ -73,18 +73,36 @@ public final class SplitControlsPolicy {
         }
     }
 
+    public static boolean compactNavigation(float widthDp, float heightDp) {
+        return widthDp < 720f || heightDp < 480f;
+    }
+
+    public static float topNavPadding(float widthDp, float padding) {
+        // Allow for independent rounding of the tab gutters at fractional densities.
+        return Math.min(padding, Math.max(4f, padding - (480f - widthDp) / 7f));
+    }
+
     /** Reserve Back, Share and More even if Compose has already removed one of them. */
     public static final class NavigationRegion {
         private final float gap;
+        private final float density;
+        private int diameter;
         private final int width;
         private float left;
         private float right;
 
         public NavigationRegion(int width, int insetLeft, int insetRight, float density, boolean rtl) {
+            this.density = density;
+            diameter = Math.round(38f * density);
             gap = 8f * density;
             this.width = width;
             left = insetLeft + (rtl ? 98f : 48f) * density + gap;
             right = width - insetRight - (rtl ? 48f : 98f) * density - gap;
+        }
+
+        public void includeAction(float actionLeft, float actionRight, int height) {
+            diameter = Math.min(diameter, height);
+            includeAction(actionLeft, actionRight);
         }
 
         public void includeAction(float actionLeft, float actionRight) {
@@ -94,6 +112,24 @@ public final class SplitControlsPolicy {
                 right = Math.min(right, actionLeft - gap);
             }
         }
+
+        public NavigationFit fit(int barLeft, int barWidth, int barHeight, int tabsHeight, int windowHeight) {
+            // Anchor all tabs to the 64dp detail toolbar. The tabs themselves use
+            // ?actionBarSize (56dp or 64dp), and some pages expose no action views.
+            float offsetY = Math.max(0f, (Math.round(64f * density) - tabsHeight) / 2f);
+            boolean compact = compactNavigation(width / density, windowHeight / density)
+                    || barWidth > right - left;
+            if (!compact && barLeft >= left && barLeft + barWidth <= right) {
+                return new NavigationFit(offsetY);
+            }
+            if (compact && offsetY > 0f) {
+                // Match Compose's integer top edge for odd pixel diameters.
+                float inset = (barHeight - diameter) / 2f;
+                offsetY = (float) Math.floor(inset + offsetY) - inset;
+            }
+            return new NavigationFit(barLeft, barLeft + barWidth, this, 0f, offsetY,
+                    barHeight, compact ? diameter : barHeight);
+        }
     }
 
     /** Keep the pill centered whenever possible, then shift it before shrinking it. */
@@ -102,6 +138,13 @@ public final class SplitControlsPolicy {
         public final float offset;
         public final float offsetY;
         public final boolean clearsActions;
+
+        private NavigationFit(float offsetY) {
+            scale = 1f;
+            offset = 0f;
+            this.offsetY = offsetY;
+            clearsActions = true;
+        }
 
         public NavigationFit(int width, int left, int right, int insetLeft, int insetRight,
                              float density, boolean rtl) {
