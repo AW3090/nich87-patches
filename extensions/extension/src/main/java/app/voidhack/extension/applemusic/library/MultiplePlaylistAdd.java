@@ -12,9 +12,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 
-import androidx.constraintlayout.widget.ConstraintLayout;
-
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -464,7 +463,7 @@ public final class MultiplePlaylistAdd {
 
         private static ImageView ensureOverlay(View root, ImageView overlay, ImageView source) {
             if (overlay != null) return overlay;
-            if (!(root instanceof ConstraintLayout)) return null;
+            if (!(root instanceof ViewGroup)) return null;
             ImageView created = new ImageView(root.getContext());
             created.setTag("voidhack.multiple_playlist_check");
             created.setImageDrawable(actionModeDrawable(root.getContext()));
@@ -472,15 +471,27 @@ public final class MultiplePlaylistAdd {
             created.setClickable(false);
             created.setFocusable(false);
             ViewGroup.LayoutParams sourceParams = source.getLayoutParams();
-            ConstraintLayout.LayoutParams params = sourceParams == null
-                    ? new ConstraintLayout.LayoutParams(-2, -2)
-                    : new ConstraintLayout.LayoutParams(sourceParams);
+            ViewGroup.LayoutParams params = copyLayoutParams(sourceParams);
             created.setLayoutParams(params);
             created.setPadding(source.getPaddingLeft(), source.getPaddingTop(),
                     source.getPaddingRight(), source.getPaddingBottom());
             created.setScaleType(source.getScaleType());
-            ((ConstraintLayout) root).addView(created);
+            ((ViewGroup) root).addView(created);
             return created;
+        }
+
+        private static ViewGroup.LayoutParams copyLayoutParams(ViewGroup.LayoutParams source) {
+            if (source == null) return new ViewGroup.LayoutParams(-2, -2);
+            try {
+                Constructor<?> constructor = source.getClass().getConstructor(ViewGroup.LayoutParams.class);
+                Object copy = constructor.newInstance(source);
+                if (copy instanceof ViewGroup.LayoutParams) {
+                    return (ViewGroup.LayoutParams) copy;
+                }
+            } catch (Throwable ignored) {
+                // Reusing the native parameters is safer than linking an optional host class.
+            }
+            return source;
         }
     }
 
