@@ -1,3 +1,9 @@
+## [1.14.0-dev.22](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.21...v1.14.0-dev.22) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* recover album artist navigation ([aa2dcb2](https://github.com/Nich87/nich87-patches/commit/aa2dcb20407e9a8c5458c3d756a3400414589ff2))
+
 ## [1.14.0-dev.21](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.20...v1.14.0-dev.21) (2026-12-23)
 
 ### 🐛 Bug Fixes
