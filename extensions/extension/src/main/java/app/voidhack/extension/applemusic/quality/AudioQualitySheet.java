@@ -54,17 +54,16 @@ import java.util.List;
  */
 final class AudioQualitySheet {
     // Apple Dark Mode neutral palette — flat, monochrome, no gradients or glows.
-    private static final int SURFACE_SHEET = 0xFF1C1C1E;
-    private static final int SURFACE_CARD = 0xFF262629;
-    private static final int SURFACE_ELEVATED = 0xFF2C2C2E;
-    private static final int STROKE_HAIRLINE = 0x18FFFFFF;
-    private static final int STROKE_CIRCLE = 0x22FFFFFF;
-    private static final int CONNECTOR_LINE = 0x38FFFFFF;
-    private static final int TEXT_PRIMARY = 0xFFFFFFFF;
-    private static final int TEXT_SPEC = 0xFFDCDCE2;
-    private static final int TEXT_SECONDARY = 0xFF98989F;
-    private static final int TEXT_TERTIARY = 0xFF8E8E93;
-    private static final int TEXT_DISABLED = 0xFF93939A;
+    private final int SURFACE_SHEET;
+    private final int SURFACE_CARD;
+    private final int SURFACE_ELEVATED;
+    private final int STROKE_HAIRLINE;
+    private final int STROKE_CIRCLE;
+    private final int TEXT_PRIMARY;
+    private final int TEXT_SPEC;
+    private final int TEXT_SECONDARY;
+    private final int TEXT_TERTIARY;
+    private final int TEXT_DISABLED;
     private static final int ACTIVE_DOT_GREEN = 0xFF30D158;
     private static final int APPLE_MUSIC_RED = 0xFFFA2D48;
     private static final int BT_PERM_REQ_CODE = 0x5648; // "VH"
@@ -165,6 +164,14 @@ final class AudioQualitySheet {
         sheet.present();
     }
 
+    private final boolean dark;
+
+    // Theo giao diện sáng/tối của app, không phải của riêng hệ thống.
+    private static boolean isDark(Context context) {
+        return (context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
     private AudioQualitySheet(
             Activity activity,
             View badgeView,
@@ -173,8 +180,19 @@ final class AudioQualitySheet {
             int uiSampleRate,
             String uiCodec,
             int uiCapabilities) {
+        dark = isDark(activity);
+        SURFACE_SHEET = dark ? 0xFF000000 : 0xFFF2F2F7;
+        SURFACE_CARD = dark ? 0xFF000000 : 0xFFFFFFFF;
+        SURFACE_ELEVATED = dark ? 0xFF141416 : 0xFFE9E9EE;
+        STROKE_HAIRLINE = dark ? 0x26FFFFFF : 0x1F000000;
+        STROKE_CIRCLE = dark ? 0x2EFFFFFF : 0x24000000;
+        TEXT_PRIMARY = dark ? 0xFFFFFFFF : 0xFF000000;
+        TEXT_SPEC = dark ? 0xFFDCDCE2 : 0xFF2C2C2E;
+        TEXT_SECONDARY = dark ? 0xFF98989F : 0xFF62626A;
+        TEXT_TERTIARY = dark ? 0xFF8E8E93 : 0xFF6C6C70;
+        TEXT_DISABLED = dark ? 0xFF93939A : 0xFF9A9AA0;
         this.activity = activity;
-        int accent = MaterialYouAccent.forSurface(activity, true, APPLE_MUSIC_RED);
+        int accent = MaterialYouAccent.forSurface(activity, dark, APPLE_MUSIC_RED);
         this.badgeViewRef = new WeakReference<>(badgeView);
         this.uiVariant = uiVariant;
         this.uiBitDepth = uiBitDepth;
@@ -245,7 +263,7 @@ final class AudioQualitySheet {
         installDragToDismiss(headerWrap);
 
         View grabber = new View(activity);
-        grabber.setBackground(solidPill(0x38FFFFFF));
+        grabber.setBackground(solidPill(dark ? 0x38FFFFFF : 0x38000000));
         LinearLayout.LayoutParams grabParams = new LinearLayout.LayoutParams(dp(36), dp(4));
         grabParams.gravity = Gravity.CENTER_HORIZONTAL;
         grabParams.topMargin = dp(10);
@@ -542,6 +560,36 @@ final class AudioQualitySheet {
         LinearLayout.LayoutParams btPermParams = new LinearLayout.LayoutParams(-1, -2);
         btPermParams.topMargin = dp(10);
         body.addView(btPermCard, btPermParams);
+
+        // Cho phép giảm mẫu khi thiết bị đầu ra không theo kịp bit/kHz của bài.
+        LinearLayout downsampleRow = new LinearLayout(activity);
+        downsampleRow.setOrientation(LinearLayout.HORIZONTAL);
+        downsampleRow.setGravity(Gravity.CENTER_VERTICAL);
+        downsampleRow.setBackground(ripple(flatRounded(SURFACE_CARD, STROKE_HAIRLINE, 16), 16));
+        downsampleRow.setPadding(dp(16), dp(12), dp(16), dp(12));
+        downsampleRow.setClickable(true);
+        downsampleRow.setFocusable(true);
+        LinearLayout downsampleText = new LinearLayout(activity);
+        downsampleText.setOrientation(LinearLayout.VERTICAL);
+        downsampleText.addView(label(DownsampleText.get(activity, "title"), 14, fontSemibold, TEXT_PRIMARY));
+        TextView downsampleDesc = label(DownsampleText.get(activity, "desc"), 12.5f, fontRegular, TEXT_SECONDARY);
+        downsampleDesc.setLineSpacing(dp(2), 1f);
+        downsampleDesc.setPadding(0, dp(3), 0, 0);
+        downsampleText.addView(downsampleDesc);
+        LinearLayout.LayoutParams downsampleTextParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        downsampleTextParams.setMarginEnd(dp(12));
+        downsampleRow.addView(downsampleText, downsampleTextParams);
+        AppleSwitchView downsampleSwitch = new AppleSwitchView(activity);
+        downsampleSwitch.setChecked(PlaybackQualitySwitch.downsampling());
+        downsampleRow.addView(downsampleSwitch, new LinearLayout.LayoutParams(dp(46), dp(28)));
+        downsampleRow.setOnClickListener(v -> {
+            boolean next = !PlaybackQualitySwitch.downsampling();
+            PlaybackQualitySwitch.setDownsampling(next);
+            downsampleSwitch.setChecked(next);
+        });
+        LinearLayout.LayoutParams downsampleParams = new LinearLayout.LayoutParams(-1, -2);
+        downsampleParams.topMargin = dp(10);
+        body.addView(downsampleRow, downsampleParams);
 
         // 5. Expandable Info Card (toggled by header info button)
         infoBox = new LinearLayout(activity);
@@ -968,7 +1016,8 @@ final class AudioQualitySheet {
             boolean isUnavailable = entry.availability == AudioQualityModels.PathAvailability.UNAVAILABLE;
 
             View dot = new View(activity);
-            dot.setBackground(solidPill(isActive ? ACTIVE_DOT_GREEN : (isUnavailable ? 0xFF3A3A3C : 0xFF636366)));
+            dot.setBackground(solidPill(isActive ? ACTIVE_DOT_GREEN : (isUnavailable ? (dark ? 0xFF3A3A3C : 0xFFD1D1D6)
+                    : (dark ? 0xFF636366 : 0xFF8E8E93))));
             LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6), dp(6));
             dotLp.setMarginEnd(dp(10));
             row.addView(dot, dotLp);
@@ -1769,7 +1818,7 @@ final class AudioQualitySheet {
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(Color.WHITE);
         mask.setCornerRadius(dp(radiusDp));
-        return new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), content, mask);
+        return new RippleDrawable(ColorStateList.valueOf(dark ? 0x22FFFFFF : 0x1F000000), content, mask);
     }
 
     private Drawable loadAppleDrawable(String name, int tintColor) {
@@ -1914,7 +1963,7 @@ final class AudioQualitySheet {
             float h = getHeight();
             if (w <= 0 || h <= 0) return;
             float r = h * 0.5f;
-            trackPaint.setColor(checked ? checkedTrack : 0xFF3A3A3C);
+            trackPaint.setColor(checked ? checkedTrack : (isDark(getContext()) ? 0xFF3A3A3C : 0xFFD1D1D6));
             thumbPaint.setColor(checked ? checkedThumb : Color.WHITE);
             canvas.drawRoundRect(0f, 0f, w, h, r, r, trackPaint);
 
@@ -1945,9 +1994,9 @@ final class AudioQualitySheet {
             this.listener = listener;
             this.density = context.getResources().getDisplayMetrics().density;
             trackBgPaint.setStyle(Paint.Style.FILL);
-            trackBgPaint.setColor(0xFF3A3A3C);
+            trackBgPaint.setColor(isDark(context) ? 0xFF3A3A3C : 0xFFD1D1D6);
             trackFillPaint.setStyle(Paint.Style.FILL);
-            trackFillPaint.setColor(0xFFFFFFFF);
+            trackFillPaint.setColor(isDark(context) ? 0xFFFFFFFF : 0xFF3A3A3C);
             thumbPaint.setStyle(Paint.Style.FILL);
             thumbPaint.setColor(0xFFFFFFFF);
             thumbStrokePaint.setStyle(Paint.Style.STROKE);
@@ -2035,7 +2084,7 @@ final class AudioQualitySheet {
             linePaint.setStyle(Paint.Style.STROKE);
             linePaint.setStrokeCap(Paint.Cap.BUTT);
             linePaint.setStrokeWidth(1.5f * density);
-            linePaint.setColor(CONNECTOR_LINE);
+            linePaint.setColor(isDark(context) ? 0x38FFFFFF : 0x38000000);
         }
 
         void bindAnchors(View a1, View a2, View a3) {

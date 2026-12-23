@@ -39,6 +39,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
+import app.voidhack.extension.applemusic.appearance.AppleToggle;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -1605,12 +1606,8 @@ final class LyricsEditorPage {
         row.addView(text(str("editor_cascade_shift"), 13, false, labelSecondary),
                 new LinearLayout.LayoutParams(0, -2, 1f));
 
-        Switch sw = new Switch(activity);
-        sw.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        AppleToggle sw = new AppleToggle(activity, accent, systemGray);
         sw.setChecked(cascadeShift);
-        sw.setThumbTintList(new ColorStateList(
-                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
-                new int[]{accent, systemGray}));
         sw.setOnCheckedChangeListener((buttonView, isChecked) -> cascadeShift = isChecked);
         row.addView(sw);
         row.setOnClickListener(v -> sw.toggle());

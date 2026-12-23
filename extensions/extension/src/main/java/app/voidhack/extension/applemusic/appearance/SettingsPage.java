@@ -69,7 +69,7 @@ public class SettingsPage {
         root.addView(separator(), new LinearLayout.LayoutParams(-1, 1));
     }
 
-    SettingsPage(Activity activity) {
+    protected SettingsPage(Activity activity) {
         this.activity = activity;
         this.background = resolveColor("background_color", 0xFF1C1C1E);
         this.primary = resolveColor("label_color", Color.WHITE);
@@ -162,7 +162,7 @@ public class SettingsPage {
     }
 
     public TextView sectionHeader(String label) {
-        TextView tv = text(label, 13, true, secondary);
+        TextView tv = text(label, 15, true, secondary);
         tv.setPadding(dp(4), dp(16), dp(4), dp(4));
         tv.setAccessibilityHeading(true);
         return tv;
@@ -203,9 +203,9 @@ public class SettingsPage {
         }
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(text(title, 16, false, primary));
+        labels.addView(text(title, 18, false, primary));
         if (!TextUtils.isEmpty(summary)) {
-            TextView detail = text(summary, 13, false, secondary);
+            TextView detail = text(summary, 15, false, secondary);
             detail.setPadding(0, dp(3), 0, 0);
             detail.setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED);
             if (Build.VERSION.SDK_INT >= 33) {
@@ -223,29 +223,24 @@ public class SettingsPage {
         parent.addView(row);
     }
 
-    public Switch addSwitchRow(LinearLayout parent, String title, String summary, boolean checked, Consumer<Boolean> onChanged) {
+    public AppleToggle addSwitchRow(LinearLayout parent, String title, String summary, boolean checked, Consumer<Boolean> onChanged) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(text(title, 15, false, primary));
+        labels.addView(text(title, 18, false, primary));
         if (summary != null && !summary.isEmpty()) {
-            TextView sum = text(summary, 12, false, secondary);
+            TextView sum = text(summary, 15, false, secondary);
             sum.setPadding(0, dp(3), dp(12), 0);
             sum.setLineSpacing(dp(2), 1f);
             labels.addView(sum);
         }
         row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        Switch sw = new Switch(activity);
-        sw.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        AppleToggle sw = new AppleToggle(activity, accent, systemGray);
         sw.setChecked(checked);
-        sw.setThumbTintList(new ColorStateList(
-                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
-                new int[]{accent, systemGray}
-        ));
         sw.setOnCheckedChangeListener((b, isChecked) -> onChanged.accept(isChecked));
         sw.setContentDescription(title);
         row.addView(sw);
@@ -263,9 +258,9 @@ public class SettingsPage {
 
         LinearLayout labels = new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(text(title, 15, selected, selected ? accent : primary));
+        labels.addView(text(title, 18, selected, selected ? accent : primary));
         if (summary != null && !summary.isEmpty()) {
-            TextView sum = text(summary, 12, false, secondary);
+            TextView sum = text(summary, 15, false, secondary);
             sum.setPadding(0, dp(3), dp(12), 0);
             sum.setLineSpacing(dp(2), 1f);
             labels.addView(sum);
@@ -348,7 +343,11 @@ public class SettingsPage {
     }
 
     final int resolveColor(String name, int fallback) {
-        int resId = resourceId("color", name);
+        return resolveColor(activity, name, fallback);
+    }
+
+    public static int resolveColor(Activity activity, String name, int fallback) {
+        int resId = activity.getResources().getIdentifier(name, "color", activity.getPackageName());
         if (resId == 0) return fallback;
         try {
             return activity.getColor(resId);

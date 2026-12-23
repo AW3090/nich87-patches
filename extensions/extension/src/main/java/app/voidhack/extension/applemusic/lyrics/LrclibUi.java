@@ -1,5 +1,7 @@
 package app.voidhack.extension.applemusic.lyrics;
 
+import app.voidhack.extension.applemusic.canvas.CanvasSettings;
+import app.voidhack.extension.applemusic.library.PatchSettings;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ClipData;
@@ -39,6 +41,7 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
+import app.voidhack.extension.applemusic.appearance.AppleToggle;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -371,7 +374,8 @@ final class LrclibUi {
                 page.dismiss();
             });
             utilCard.addView(page.separator(), page.sepParams());
-            String openSettingsKey = LyricsFeatures.frameRateLimit() || (LyricsFeatures.localLyrics() && LyricsFeatures.lrclib())
+            String openSettingsKey = LyricsFeatures.keepControlsVisible() || LyricsFeatures.frameRateLimit()
+                    || (LyricsFeatures.localLyrics() && LyricsFeatures.lrclib())
                     ? "open_settings_lyrics"
                     : (LyricsFeatures.localLyrics() ? "open_settings_local" : "open_settings");
             page.addActionRow(utilCard, LrclibStrings.text(activity, openSettingsKey), page.primary, () -> {
@@ -1114,11 +1118,12 @@ final class LrclibUi {
         final boolean hasPron = LyricsFeatures.pronunciation();
         final boolean hasEditor = LyricsFeatures.editor();
         final boolean hasBlur = LyricsFeatures.blur() && LyricsBlur.isSupported();
+        final boolean hasKeepControlsVisible = LyricsFeatures.keepControlsVisible();
         final boolean hasFrameRateLimit = LyricsFeatures.frameRateLimit();
         final boolean hasSizeSlider = LyricsFeatures.landscapeLyricSize();
         int enabledCount = (hasLrclib ? 1 : 0) + (hasLocal ? 1 : 0) + (hasPron ? 1 : 0) + (hasEditor ? 1 : 0);
         String titleKey;
-        if (hasBlur || hasFrameRateLimit || hasSizeSlider || enabledCount > 1) {
+        if (hasBlur || hasKeepControlsVisible || hasFrameRateLimit || hasSizeSlider || enabledCount != 1) {
             titleKey = "settings_title_lyrics";
         } else if (hasLrclib) {
             titleKey = "settings_title";
@@ -1137,6 +1142,18 @@ final class LrclibUi {
         rebuild[0] = () -> {
             content.removeAllViews();
 
+            if (PatchSettings.hasCanvas()) {
+                LinearLayout lineCard = page.card();
+                page.addSwitchRow(
+                        lineCard,
+                        CanvasSettings.text(activity, "lyric"),
+                        CanvasSettings.text(activity, "lyric_d"),
+                        CanvasSettings.lyricLine(activity),
+                        checked -> CanvasSettings.setLyricLine(activity, checked)
+                );
+                content.addView(lineCard, page.cardParams());
+            }
+
             if (hasSizeSlider) {
                 LinearLayout sizeCard = page.card();
                 TabletLyricTextView.addSizeSlider(sizeCard, page.accent);
@@ -1153,6 +1170,18 @@ final class LrclibUi {
                         checked -> LyricsBlur.setEnabled(activity, checked)
                 );
                 content.addView(blurCard, page.cardParams());
+            }
+
+            if (hasKeepControlsVisible) {
+                LinearLayout controlsCard = page.card();
+                page.addSwitchRow(
+                        controlsCard,
+                        LrclibStrings.text(activity, "keep_controls_visible"),
+                        LrclibStrings.text(activity, "keep_controls_visible_summary"),
+                        LyricsControls.isEnabled(activity),
+                        checked -> LyricsControls.setEnabled(activity, checked)
+                );
+                content.addView(controlsCard, page.cardParams());
             }
 
             if (hasFrameRateLimit) {
@@ -2718,14 +2747,9 @@ final class LrclibUi {
             }
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            Switch sw = new Switch(activity);
-            sw.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            AppleToggle sw = new AppleToggle(activity, accent, systemGray);
             sw.setChecked(checked);
             sw.setEnabled(enabled);
-            sw.setThumbTintList(new ColorStateList(
-                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
-                    new int[]{accent, systemGray}
-            ));
             if (enabled) {
                 sw.setOnCheckedChangeListener((buttonView, isChecked) -> onChanged.accept(isChecked));
                 row.setOnClickListener(v -> sw.toggle());

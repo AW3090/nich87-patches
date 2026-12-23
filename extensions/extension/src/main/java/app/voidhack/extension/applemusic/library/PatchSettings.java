@@ -1,5 +1,6 @@
 package app.voidhack.extension.applemusic.library;
 
+import app.voidhack.extension.applemusic.appearance.AppleToggle;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -15,10 +16,13 @@ import android.widget.Switch;
 import android.widget.Toast;
 
 import app.voidhack.extension.applemusic.appearance.SettingsPage;
+import app.voidhack.extension.applemusic.canvas.CanvasSettings;
 import app.voidhack.extension.applemusic.font.FontController;
 import app.voidhack.extension.applemusic.glass.GlassSettings;
 import app.voidhack.extension.applemusic.immersive.ImmersiveSettings;
 import app.voidhack.extension.applemusic.lyrics.LrclibController;
+import app.voidhack.extension.applemusic.lyrics.LyricsFeatures;
+import app.voidhack.extension.applemusic.quality.AudioQualityFeatures;
 import app.voidhack.extension.applemusic.quality.BinauralSettings;
 
 import java.lang.ref.WeakReference;
@@ -29,8 +33,10 @@ import java.util.List;
 public final class PatchSettings {
     public static final String MINIMIZE_BOTTOM_BAR = "minimize_bottom_bar";
     public static final String MINIMIZED_LEFT_TAB = "minimized_left_tab";
-    private static final String TITLE = "Nich87 Patches";
+    private static final String TITLE = "Nich87 x AW3090 Patches";
     private static final String GITHUB_PROFILE = "https://github.com/Nich87";
+    private static final String AW3090_PROFILE = "https://github.com/AW3090";
+    private static final String AW3090_REPOSITORY = AW3090_PROFILE + "/nich87-and-AW3090-patches";
     private static WeakReference<Activity> owner = new WeakReference<>(null);
 
     private PatchSettings() {}
@@ -42,10 +48,15 @@ public final class PatchSettings {
     static boolean minimizeBottomBar() { return false; }
     static boolean immersive() { return false; }
     static boolean lyrics() { return false; }
+    static boolean sing() { return false; }
     static boolean libraryTools() { return false; }
     static boolean metadataRepair() { return false; }
     static boolean unavailableRepair() { return false; }
     static boolean discord() { return false; }
+    static boolean canvas() { return false; }
+    static boolean backgroundPlayback() { return false; }
+
+    public static boolean hasCanvas() { return canvas(); }
 
     public static void attach(Object fragment) {
         try {
@@ -62,13 +73,15 @@ public final class PatchSettings {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return items;
         try {
             String lyricsTitle = lyrics() ? LrclibController.settingsTitle(activity) : null;
-            if (!hasAppearance(activity) && lyricsTitle == null && !BinauralSettings.available()
-                    && !hasLibrary() && !discord()) return items;
+            List<LicenseDocument> licenses = LicenseDocument.forPatches(
+                    LyricsFeatures.pronunciation(), AudioQualityFeatures.usbDacOutput(), sing());
+            if (!hasAppearance(activity) && lyricsTitle == null && !hasAudio()
+                    && !hasLibrary() && !discord() && !canvas() && licenses.isEmpty()) return items;
 
             Object action = MusicReflection.action(() -> {
                 Activity current = reference.get();
                 if (current != null && !current.isFinishing() && !current.isDestroyed()) {
-                    new Page(current, lyricsTitle);
+                    new Page(current, lyricsTitle, licenses);
                 }
             });
             Object row = MusicReflection.create("com.apple.android.music.settings2.model.b$b$b",
@@ -85,11 +98,18 @@ public final class PatchSettings {
     }
 
     private static boolean hasAppearance(Context context) {
-        return customFont() || navigation() || hasGlass() || hasBottomBarMinimizer(context) || immersive();
+        return customFont() || navigation() || hasGlass() || hasBottomBarMinimizer(context) || immersive()
+                || canvas();
     }
 
     private static boolean hasBottomBarMinimizer(Context context) {
-        return minimizeBottomBar() && context.getResources().getConfiguration().screenWidthDp < 600;
+        return minimizeBottomBar() && !usesNavigationDrawer(context);
+    }
+
+    public static boolean usesNavigationDrawer(Context context) {
+        var resources = context.getResources();
+        int id = resources.getIdentifier("useNavigationDrawer", "bool", context.getPackageName());
+        return id != 0 && resources.getBoolean(id);
     }
 
     public static SharedPreferences appearancePreferences(Context context) {
@@ -98,6 +118,10 @@ public final class PatchSettings {
 
     private static boolean hasGlass() {
         return Build.VERSION.SDK_INT >= 33 && liquidGlass();
+    }
+
+    private static boolean hasAudio() {
+        return BinauralSettings.available() || sing() || backgroundPlayback();
     }
 
     private static boolean hasLibrary() {
@@ -115,14 +139,24 @@ public final class PatchSettings {
     private static final class Page extends SettingsPage {
         private final LinearLayout body = createScrollBody();
 
-        Page(Activity activity, String lyricsTitle) {
+        Page(Activity activity, String lyricsTitle, List<LicenseDocument> licenses) {
             super(activity, TITLE, backLabel(activity));
             if (hasAppearance(activity)) showAppearance(section("appearance"));
             if (lyricsTitle != null) {
                 entry(section("lyrics"), lyricsTitle, () -> LrclibController.openSettings(activity));
             }
-            if (BinauralSettings.available()) {
-                entry(section("audio"), BinauralSettings.title(activity), () -> BinauralSettings.open(activity));
+            if (hasAudio()) {
+                LinearLayout audio = section("audio");
+                if (BinauralSettings.available()) {
+                    entry(audio, BinauralSettings.title(activity), () -> BinauralSettings.open(activity));
+                }
+                if (sing()) entry(audio, SingSettings.title(activity), () -> SingSettings.open(activity));
+                if (backgroundPlayback()) {
+                    separateRows(audio);
+                    AppleToggle keep = addSwitchRow(audio, BackgroundPlayback.title(), BackgroundPlayback.summary(),
+                            BackgroundPlayback.keepPlaying(activity), on -> BackgroundPlayback.set(activity, on));
+                    ((View) keep.getParent()).setPadding(0, dp(10), 0, dp(10));
+                }
             }
             if (hasLibrary()) {
                 LinearLayout library = section("library");
@@ -132,8 +166,15 @@ public final class PatchSettings {
                 if (unavailableRepair()) entry(library, UnavailableStrings.text(activity, "scan_action"),
                         () -> UnavailableRepair.open(activity));
             }
+            LinearLayout services = discord() || canvas() ? section("services") : null;
             if (discord()) {
-                entry(section("services"), "Discord Rich Presence", () -> DiscordSettings.open(activity));
+                entry(services, "Discord Rich Presence", () -> DiscordSettings.open(activity));
+            }
+            if (canvas()) {
+                entry(services, "Spotify Canvas", () -> CanvasSettings.open(activity));
+            }
+            if (!licenses.isEmpty()) {
+                entry(section("about"), label(activity, "licenses"), () -> LicensePage.open(activity, licenses));
             }
             body.addView(sectionHeader("GitHub"));
             LinearLayout links = addListGroup(body);
@@ -141,8 +182,16 @@ public final class PatchSettings {
             mark.setTint(primary);
             addActionRow(links, label(activity, "repository"), "Nich87/nich87-patches", mark,
                     () -> openLink(GITHUB_PROFILE + "/nich87-patches"));
+            Drawable aw3090Mark = icon("github");
+            aw3090Mark.setTint(primary);
+            addActionRow(links, label(activity, "repository"), "AW3090/nich87-and-AW3090-patches", aw3090Mark,
+                    () -> openLink(AW3090_REPOSITORY));
             addActionRow(links, label(activity, "profile"), "@Nich87", icon("nich87"),
                     () -> openLink(GITHUB_PROFILE));
+            Drawable aw3090Profile = icon("github");
+            aw3090Profile.setTint(primary);
+            addActionRow(links, label(activity, "profile"), "@AW3090", aw3090Profile,
+                    () -> openLink(AW3090_PROFILE));
         }
 
         private Drawable icon(String name) {
@@ -180,7 +229,7 @@ public final class PatchSettings {
                 SharedPreferences preferences = appearancePreferences(activity);
                 boolean enabled = preferences.getBoolean(MINIMIZE_BOTTOM_BAR, true);
                 separateRows(group);
-                Switch control = addSwitchRow(group, label(activity, "minimize_bottom_bar"),
+                AppleToggle control = addSwitchRow(group, label(activity, "minimize_bottom_bar"),
                         label(activity, "minimize_bottom_bar_summary"), enabled, checked -> {
                             preferences.edit().putBoolean(MINIMIZE_BOTTOM_BAR, checked).apply();
                             refresh.run();
@@ -191,6 +240,13 @@ public final class PatchSettings {
             if (immersive()) {
                 addActionRow(group, ImmersiveSettings.settingsTitle(activity), ImmersiveSettings.summary(activity),
                         () -> ImmersiveSettings.open(activity, refresh));
+            }
+            if (canvas()) {
+                separateRows(group);
+                AppleToggle hold = addSwitchRow(group, CanvasSettings.text(activity, "seek"),
+                        CanvasSettings.text(activity, "seek_d"), CanvasSettings.holdSeek(activity),
+                        on -> CanvasSettings.setHoldSeek(activity, on));
+                ((View) hold.getParent()).setPadding(0, dp(10), 0, dp(10));
             }
         }
 
