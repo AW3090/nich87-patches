@@ -1,3 +1,9 @@
+## [1.14.0-dev.23](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.22...v1.14.0-dev.23) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* handle compilation albums and fix bytecode verification in album artist navigation ([abeef5d](https://github.com/Nich87/nich87-patches/commit/abeef5d47ec1848977f64ac941d436d433fb57bd))
+
 ## [1.14.0-dev.22](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.21...v1.14.0-dev.22) (2026-12-23)
 
 ### 🐛 Bug Fixes
