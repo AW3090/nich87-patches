@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-22T23:11:46",
-  "description": "## [1.14.0-dev.19](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.18...v1.14.0-dev.19) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* preserve mini-player bottom navigation spacing in wide portrait windows ([25b372a](https://github.com/Nich87/nich87-patches/commit/25b372a4d718a024cc020c4cd22d6a400d1b02cc))",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.19/patches-1.14.0-dev.19.mpp",
+  "created_at": "2026-12-23T08:52:04",
+  "description": "## [1.14.0-dev.20](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.19...v1.14.0-dev.20) (2026-12-23)\n\n### ✨ New Features\n\n* add multiple playlist selection ([fb40ca2](https://github.com/Nich87/nich87-patches/commit/fb40ca282efd3144326f5276d50b6ea8dc53553e))",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.20/patches-1.14.0-dev.20.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.19"
+  "version": "1.14.0-dev.20"
 }

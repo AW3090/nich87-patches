@@ -1,3 +1,9 @@
+## [1.14.0-dev.20](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.19...v1.14.0-dev.20) (2026-12-23)
+
+### ✨ New Features
+
+* add multiple playlist selection ([fb40ca2](https://github.com/Nich87/nich87-patches/commit/fb40ca282efd3144326f5276d50b6ea8dc53553e))
+
 ## [1.14.0-dev.19](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.18...v1.14.0-dev.19) (2026-12-22)
 
 ### 🐛 Bug Fixes
