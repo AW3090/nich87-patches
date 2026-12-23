@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-23T21:25:45",
-  "description": "## [1.14.0-dev.23](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.22...v1.14.0-dev.23) (2026-12-23)\n\n### 🐛 Bug Fixes\n\n* handle compilation albums and fix bytecode verification in album artist navigation ([abeef5d](https://github.com/Nich87/nich87-patches/commit/abeef5d47ec1848977f64ac941d436d433fb57bd))",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.23/patches-1.14.0-dev.23.mpp",
+  "created_at": "2026-12-23T21:36:51",
+  "description": "## [1.14.0-dev.24](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.23...v1.14.0-dev.24) (2026-12-23)\n\n### 🐛 Bug Fixes\n\n* use native header and checkboxes for multiple playlist selection ([0434d67](https://github.com/Nich87/nich87-patches/commit/0434d67f875e1d5462227bc904a7adbafbb68716))",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.24/patches-1.14.0-dev.24.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.23"
+  "version": "1.14.0-dev.24"
 }

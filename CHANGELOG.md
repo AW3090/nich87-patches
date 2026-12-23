@@ -1,3 +1,9 @@
+## [1.14.0-dev.24](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.23...v1.14.0-dev.24) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* use native header and checkboxes for multiple playlist selection ([0434d67](https://github.com/Nich87/nich87-patches/commit/0434d67f875e1d5462227bc904a7adbafbb68716))
+
 ## [1.14.0-dev.23](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.22...v1.14.0-dev.23) (2026-12-23)
 
 ### 🐛 Bug Fixes
