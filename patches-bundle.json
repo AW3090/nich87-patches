@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-23T08:52:04",
-  "description": "## [1.14.0-dev.20](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.19...v1.14.0-dev.20) (2026-12-23)\n\n### ✨ New Features\n\n* add multiple playlist selection ([fb40ca2](https://github.com/Nich87/nich87-patches/commit/fb40ca282efd3144326f5276d50b6ea8dc53553e))",
-  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.20/patches-1.14.0-dev.20.mpp",
+  "created_at": "2026-12-23T12:40:47",
+  "description": "## [1.14.0-dev.21](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.20...v1.14.0-dev.21) (2026-12-23)\n\n### 🐛 Bug Fixes\n\n* avoid optional constraintlayout params dependency ([877fc4e](https://github.com/Nich87/nich87-patches/commit/877fc4e3f0f10dfcb3e9287302d52411673fc9a0))",
+  "download_url": "https://github.com/Nich87/nich87-patches/releases/download/v1.14.0-dev.21/patches-1.14.0-dev.21.mpp",
   "signature_download_url": "",
-  "version": "1.14.0-dev.20"
+  "version": "1.14.0-dev.21"
 }
