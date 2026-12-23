@@ -1,3 +1,9 @@
+## [1.14.0-dev.21](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.20...v1.14.0-dev.21) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* avoid optional constraintlayout params dependency ([877fc4e](https://github.com/Nich87/nich87-patches/commit/877fc4e3f0f10dfcb3e9287302d52411673fc9a0))
+
 ## [1.14.0-dev.20](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.19...v1.14.0-dev.20) (2026-12-23)
 
 ### ✨ New Features
