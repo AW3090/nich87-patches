@@ -712,7 +712,7 @@ public final class LrclibController {
         boolean hasSizeSlider = LyricsFeatures.landscapeLyricSize();
         int enabledCount = (hasLrclib ? 1 : 0) + (hasLocal ? 1 : 0) + (hasPron ? 1 : 0) + (hasEditor ? 1 : 0);
         if (hasBlur || LyricsFeatures.keepControlsVisible() || LyricsFeatures.frameRateLimit()
-                || hasSizeSlider || enabledCount != 1) {
+                || hasSizeSlider || enabledCount > 1) {
             return LrclibStrings.text(context, "settings_entry_lyrics");
         }
         if (hasLrclib) return LrclibStrings.text(context, "settings_entry");

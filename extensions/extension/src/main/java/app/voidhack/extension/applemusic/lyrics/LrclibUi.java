@@ -1123,7 +1123,7 @@ final class LrclibUi {
         final boolean hasSizeSlider = LyricsFeatures.landscapeLyricSize();
         int enabledCount = (hasLrclib ? 1 : 0) + (hasLocal ? 1 : 0) + (hasPron ? 1 : 0) + (hasEditor ? 1 : 0);
         String titleKey;
-        if (hasBlur || hasKeepControlsVisible || hasFrameRateLimit || hasSizeSlider || enabledCount != 1) {
+        if (hasBlur || hasKeepControlsVisible || hasFrameRateLimit || hasSizeSlider || enabledCount > 1) {
             titleKey = "settings_title_lyrics";
         } else if (hasLrclib) {
             titleKey = "settings_title";

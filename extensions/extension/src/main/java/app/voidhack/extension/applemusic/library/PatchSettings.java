@@ -76,7 +76,7 @@ public final class PatchSettings {
             List<LicenseDocument> licenses = LicenseDocument.forPatches(
                     LyricsFeatures.pronunciation(), AudioQualityFeatures.usbDacOutput(), sing());
             if (!hasAppearance(activity) && lyricsTitle == null && !hasAudio()
-                    && !hasLibrary() && !discord() && !canvas() && licenses.isEmpty()) return items;
+                    && !hasLibrary() && !discord() && licenses.isEmpty()) return items;
 
             Object action = MusicReflection.action(() -> {
                 Activity current = reference.get();
@@ -172,6 +172,9 @@ public final class PatchSettings {
             }
             if (canvas()) {
                 entry(services, "Spotify Canvas", () -> CanvasSettings.open(activity));
+            }
+            if (!licenses.isEmpty()) {
+                entry(section("about"), label(activity, "licenses"), () -> LicensePage.open(activity, licenses));
             }
             if (!licenses.isEmpty()) {
                 entry(section("about"), label(activity, "licenses"), () -> LicensePage.open(activity, licenses));
