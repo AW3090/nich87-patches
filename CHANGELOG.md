@@ -1,3 +1,9 @@
+## [1.14.0-dev.25](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.24...v1.14.0-dev.25) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* refresh multiple playlist added state ([3243870](https://github.com/Nich87/nich87-patches/commit/3243870f5a472c95df05a17dabb8dc2253c85b1e))
+
 ## [1.14.0-dev.24](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.23...v1.14.0-dev.24) (2026-12-23)
 
 ### 🐛 Bug Fixes
