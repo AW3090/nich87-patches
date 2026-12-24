@@ -62,6 +62,8 @@ public class PlaylistSelectionTest {
         assertFalse(selection.complete(false));
         assertFalse(selection.processing());
         assertTrue(selection.canConfirm());
+        assertTrue(selection.wasAdded(3));
+        assertFalse(selection.wasAdded(1));
         assertFalse(selection.contains(3));
         assertTrue(selection.contains(1));
         assertTrue(selection.contains(2));
@@ -84,5 +86,14 @@ public class PlaylistSelectionTest {
         assertFalse(selection.processing());
         assertFalse(selection.canConfirm());
         assertFalse(selection.contains(2));
+    }
+
+    @Test public void successfulDestinationIsRememberedAsAlreadyAdded() {
+        PlaylistSelection selection = new PlaylistSelection();
+        selection.toggle(42, "playlist");
+        selection.begin();
+        assertTrue(selection.complete(true));
+        assertTrue(selection.wasAdded(42));
+        assertFalse(selection.canConfirm());
     }
 }

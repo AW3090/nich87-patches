@@ -1,16 +1,23 @@
 package app.voidhack.extension.applemusic.library;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 /** The ordered selection doubles as the remaining native save queue. */
 final class PlaylistSelection {
     private final LinkedHashMap<Long, Object> selected = new LinkedHashMap<>();
+    private final Set<Long> added = new LinkedHashSet<>();
     private boolean processing;
 
     boolean contains(long pid) {
         return selected.containsKey(pid);
+    }
+
+    boolean wasAdded(long pid) {
+        return added.contains(pid);
     }
 
     void toggle(long pid, Object playlist) {
@@ -36,7 +43,11 @@ final class PlaylistSelection {
     /** Only the final success lets Apple's coroutine dismiss the picker. */
     boolean complete(boolean success) {
         if (!processing) return false;
-        if (success) selected.remove(selected.keySet().iterator().next());
+        if (success) {
+            Long pid = selected.keySet().iterator().next();
+            selected.remove(pid);
+            added.add(pid);
+        }
         processing = success && !selected.isEmpty();
         return success && !processing;
     }

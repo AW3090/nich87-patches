@@ -2,6 +2,7 @@ package app.voidhack.extension.applemusic.library;
 
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Looper;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -12,6 +13,8 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,13 +27,16 @@ public final class MultiplePlaylistAdd {
     private static final Set<Object> CANCELLED_OPERATIONS =
             Collections.newSetFromMap(new WeakHashMap<>());
     private static final Map<View, Row> ROWS = new WeakHashMap<>();
+    private static final Map<String, RecentAdditions> RECENT_ADDITIONS = new HashMap<>();
     private static final PlaylistSelection.Dialogs DIALOGS = new PlaylistSelection.Dialogs();
+    private static final long RECENT_ADDITIONS_TTL_MS = 5 * 60 * 1000L;
 
     private MultiplePlaylistAdd() {}
 
     public static synchronized void onViewCreated(Object fragment) {
         State state = ensureState(fragment);
         if (state == null) return;
+        applyRecentAdditions(fragment);
         updateUi(state.session);
     }
 
@@ -72,6 +78,7 @@ public final class MultiplePlaylistAdd {
             invokeNativeSelect(fragment, playlist);
             return;
         }
+        if (!state.session.contains(pid) && isAlreadyAdded(fragment, state.session, pid)) return;
         state.session.toggle(pid, playlist);
         updateUi(state.session);
     }
@@ -96,8 +103,14 @@ public final class MultiplePlaylistAdd {
         if (CANCELLED_OPERATIONS.remove(fragment)) return false;
         State state = STATES.get(fragment);
         if (state == null || !state.session.processing()) return success;
+        Long addedPid = success ? persistentId(state.session.current()) : null;
         boolean dismiss = state.session.complete(success);
+        if (success && addedPid != null) {
+            rememberRecentAddition(fragment, addedPid);
+            publishAlreadyAdded(fragment, state.session, addedPid);
+        }
         updateUi(state.session);
+        if (success && dismiss) refreshNativePlaylistQuery(fragment);
         if (state.session.processing()) startNext(fragment, state);
         return dismiss;
     }
@@ -112,6 +125,7 @@ public final class MultiplePlaylistAdd {
     /** Rebinding can change the playlist, folder status or owning picker. */
     public static synchronized void onRowBound(Object fragment, Object playlist, Object binding) {
         State state = ensureState(fragment);
+        if (state != null) applyRecentAdditions(fragment);
         View root = bindingRoot(binding);
         if (root == null) return;
         int checkBoxId = root.getResources().getIdentifier(
@@ -182,6 +196,127 @@ public final class MultiplePlaylistAdd {
         Object value = invokeNoArg(object, "getPersistentId");
         if (value instanceof Number) return ((Number) value).longValue();
         return null;
+    }
+
+    private static boolean isAlreadyAdded(Object fragment, PlaylistSelection session, long pid) {
+        if (session.wasAdded(pid)) return true;
+        Object model = selectViewModel(fragment);
+        Object liveData = model == null ? null : invokeNoArg(model, "getLibraryUserPlaylistWithAddToPlaylistItem");
+        Object value = invokeNoArg(liveData, "getValue");
+        if (value instanceof Set && containsLong((Set<?>) value, pid)) return true;
+        Object source = addedPlaylistResultLiveData(model);
+        value = invokeNoArg(source, "getValue");
+        return value instanceof Set && containsLong((Set<?>) value, pid);
+    }
+
+    private static boolean containsLong(Set<?> values, long pid) {
+        for (Object value : values) {
+            if (value instanceof Number && ((Number) value).longValue() == pid) return true;
+        }
+        return false;
+    }
+
+    private static void publishAlreadyAdded(Object fragment, PlaylistSelection session, long pid) {
+        for (Map.Entry<Object, State> entry : STATES.entrySet()) {
+            State state = entry.getValue();
+            if (state == null || state.session != session) continue;
+            Object model = selectViewModel(entry.getKey());
+            Object liveData = addedPlaylistResultLiveData(model);
+            if (liveData == null) continue;
+            LinkedHashSet<Long> values = new LinkedHashSet<>();
+            Object current = invokeNoArg(liveData, "getValue");
+            if (current instanceof Set) {
+                for (Object value : (Set<?>) current) {
+                    if (value instanceof Number) values.add(((Number) value).longValue());
+                }
+            }
+            values.add(pid);
+            setLiveDataValue(liveData, values);
+        }
+    }
+
+    private static Object addedPlaylistResultLiveData(Object model) {
+        if (model == null) return null;
+        for (Method method : allMethods(model.getClass())) {
+            if (method.getParameterTypes().length != 0) continue;
+            if (!method.getName().contains("WithAddToPlaylistItemResult")) continue;
+            if (!method.getReturnType().getName().equals("androidx.lifecycle.MutableLiveData")) continue;
+            return invoke(model, method);
+        }
+        return null;
+    }
+
+    private static void setLiveDataValue(Object liveData, Set<Long> values) {
+        if (liveData == null) return;
+        // The native add coroutine resumes on the main dispatcher. postValue is used
+        // as a fallback for builds that resume the callback from a worker thread.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            invoke(liveData, "setValue", Set.class, values);
+        } else {
+            invoke(liveData, "postValue", Set.class, values);
+        }
+    }
+
+    private static void refreshNativePlaylistQuery(Object fragment) {
+        Object model = selectViewModel(fragment);
+        if (model == null) return;
+        Method method = findMethod(model.getClass(), "getRecentAndUserPlaylistFromLibrary", null);
+        if (method != null) invoke(model, method, new Object[]{null});
+    }
+
+    private static void applyRecentAdditions(Object fragment) {
+        pruneRecentAdditions(System.currentTimeMillis());
+        String key = itemKey(fragment);
+        if (key == null) return;
+        RecentAdditions recent = RECENT_ADDITIONS.get(key);
+        if (recent == null) return;
+        Object model = selectViewModel(fragment);
+        Object liveData = addedPlaylistResultLiveData(model);
+        if (liveData == null) return;
+        LinkedHashSet<Long> values = new LinkedHashSet<>();
+        Object current = invokeNoArg(liveData, "getValue");
+        if (current instanceof Set) {
+            for (Object value : (Set<?>) current) {
+                if (value instanceof Number) values.add(((Number) value).longValue());
+            }
+        }
+        if (values.containsAll(recent.playlistIds)) {
+            RECENT_ADDITIONS.remove(key);
+            return;
+        }
+        values.addAll(recent.playlistIds);
+        setLiveDataValue(liveData, values);
+    }
+
+    private static void rememberRecentAddition(Object fragment, long pid) {
+        long now = System.currentTimeMillis();
+        pruneRecentAdditions(now);
+        String key = itemKey(fragment);
+        if (key == null) return;
+        RecentAdditions recent = RECENT_ADDITIONS.get(key);
+        if (recent == null || now - recent.createdAt > RECENT_ADDITIONS_TTL_MS) {
+            recent = new RecentAdditions(now);
+            RECENT_ADDITIONS.put(key, recent);
+        }
+        recent.playlistIds.add(pid);
+    }
+
+    private static void pruneRecentAdditions(long now) {
+        RECENT_ADDITIONS.entrySet().removeIf(entry ->
+                now - entry.getValue().createdAt > RECENT_ADDITIONS_TTL_MS);
+    }
+
+    private static String itemKey(Object fragment) {
+        Object model = selectViewModel(fragment);
+        Object item = model == null ? null : invokeNoArg(model, "getItemToAddToPlaylist");
+        if (item == null) return null;
+        Object persistentId = invokeNoArg(item, "getPersistentId");
+        Object id = invokeNoArg(item, "getId");
+        boolean hasPersistentId = persistentId instanceof Number
+                && ((Number) persistentId).longValue() != 0L;
+        if (!hasPersistentId && id == null) return null;
+        return "pid=" + (hasPersistentId ? ((Number) persistentId).longValue() : "")
+                + ";id=" + (id == null ? "" : id.toString());
     }
 
     private static boolean isFolder(Object playlist) {
@@ -326,6 +461,15 @@ public final class MultiplePlaylistAdd {
 
         State(PlaylistSelection session) {
             this.session = session;
+        }
+    }
+
+    private static final class RecentAdditions {
+        final long createdAt;
+        final Set<Long> playlistIds = new LinkedHashSet<>();
+
+        RecentAdditions(long createdAt) {
+            this.createdAt = createdAt;
         }
     }
 
