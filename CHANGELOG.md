@@ -1,3 +1,10 @@
+## [1.15.0-dev.1](https://github.com/AW3090/nich87-patches/compare/v1.14.0...v1.15.0-dev.1) (2026-12-25)
+
+### ✨ New Features
+
+* bump version to 1.15.0-dev.1 ([5f854eb](https://github.com/AW3090/nich87-patches/commit/5f854ebfef50e27cd099dda6e031b52c1db822ac))
+* bump version to 1.15.0-dev.1 ([af190da](https://github.com/AW3090/nich87-patches/commit/af190da748132b0a045d6ecfc9b00c2a6c1dec7b))
+
 ## [1.14.0-dev.1](https://github.com/AW3090/nich87-patches/compare/v1.13.0...v1.14.0-dev.1) (2026-12-25)
 
 ### ✨ New Features
