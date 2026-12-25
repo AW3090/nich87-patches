@@ -34,6 +34,11 @@ public final class CanvasController implements Application.ActivityLifecycleCall
         app.registerActivityLifecycleCallbacks(SELF);
     }
 
+    /** Player đang ẩn để xem Canvas. */
+    public static boolean isPlayerHidden() {
+        return PlayerGestures.stage != null && PlayerGestures.stage.isHidden();
+    }
+
     /** Thay cho mọi lời gọi MediaSession.setMetadata của app. */
     public static void setMetadata(MediaSession session, MediaMetadata m) {
         session.setMetadata(m);
@@ -60,18 +65,28 @@ public final class CanvasController implements Application.ActivityLifecycleCall
         if (a == null) { key = ""; return; }
         Lyrics.load(a, mediaId, title, artist, durationMs);
         android.content.Context app = a.getApplicationContext();
-        if (!CanvasSettings.preferences(a).getBoolean("enabled", true)) {
-            key = "";
-            return;
-        }
         // Animated art của Apple Music được ưu tiên: có thì không tìm Canvas, trình phát không tự ẩn.
         ART.execute(() -> {
             if (!k.equals(key)) return;
             boolean apple = AppleArt.has(app, mediaId, title, artist, durationMs);
             MAIN.post(() -> {
-                if (!apple && k.equals(key)) findCanvas(k, title, artist, durationMs);
+                if (!apple && k.equals(key) && CanvasSettings.preferences(a).getBoolean("enabled", true))
+                    findCanvas(k, title, artist, durationMs);
             });
         });
+    }
+
+    private boolean foreignMotion;
+
+    /**
+     * Album của bài đang phát không có ảnh động, nên ảnh động đang hiện là của playlist.
+     * Trong lúc chưa biết thì giữ nguyên quyết định của bài trước để khỏi chớp.
+     */
+    static boolean blocksForeignMotion(android.content.Context c) {
+        if (SELF.title == null) return false;
+        int known = AppleArt.known(c, SELF.title, SELF.artist);
+        if (known != 0) SELF.foreignMotion = known < 0;
+        return SELF.foreignMotion;
     }
 
     private void findCanvas(String k, String title, String artist, long durationMs) {

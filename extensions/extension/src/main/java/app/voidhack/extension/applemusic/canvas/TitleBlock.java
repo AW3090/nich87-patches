@@ -1,8 +1,13 @@
 package app.voidhack.extension.applemusic.canvas;
 
 import android.app.Activity;
+import android.view.Gravity;
+import android.util.TypedValue;
+import android.text.SpannableStringBuilder;
+import android.text.Layout;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.SystemClock;
@@ -96,6 +101,13 @@ final class TitleBlock {
                     if (lyric.getPaint().measureText(line.text) > width) rows = 2;
             }
         }
+        // Player ẩn thì cụm nút cũng mờ đi: cho tên bài và nghệ sĩ dùng hết bề ngang.
+        boolean roomy = open && hidden;
+        // Tên vừa bề ngang thì nới chính dòng gốc; tên dài hơn thì dùng bản chữ riêng để trôi, vì
+        // dòng gốc bị app thu lại liên tục nên hiệu ứng chạy chữ cứ khởi động lại.
+        boolean longTitle = roomy && !fits(title, width), longSubtitle = roomy && !fits(subtitle, width);
+        widen(title, roomy && !longTitle, width);
+        widen(subtitle, roomy && !longSubtitle, width);
         float lyricSpace = withLyric ? rows * lyric.getLineHeight() + 8 * d : 0f;
         float target = 0f;
         if (open && hidden) target = Math.max(0f, root.getHeight() - 48 * d - lyricSpace - naturalBottom);
@@ -112,6 +124,9 @@ final class TitleBlock {
         title.setTranslationY(offset);
         subtitle.setTranslationY(offset);
         moveButtons(a, (ViewGroup) container, root, naturalBottom, d);
+        // Gọi sau khi đã đặt vị trí mới để bản chữ riêng đi cùng khung hình.
+        titleRun.update(title, root, longTitle && !swiping, width);
+        subtitleRun.update(subtitle, root, longSubtitle && !swiping, width);
         if (offset == 0f) clipAgain();
         managePreview(a);
 
@@ -142,6 +157,118 @@ final class TitleBlock {
         lyric.setAlpha(eased);
         if (t < 1f) root.postInvalidateOnAnimation();
         root.postInvalidateDelayed(80);
+    }
+
+    private static boolean fits(View view, int width) {
+        TextView text = textIn(view);
+        return text != null && text.getPaint().measureText(text.getText().toString())
+                + text.getCompoundPaddingLeft() + text.getCompoundPaddingRight() <= width;
+    }
+
+    private final Run titleRun = new Run(), subtitleRun = new Run();
+
+    /** Đang có hiệu ứng vuốt: nó tự vẽ chữ nên bản chữ trôi phải nhường. */
+    boolean swiping;
+
+    void stopRuns() {
+        titleRun.stop();
+        subtitleRun.stop();
+    }
+
+    /**
+     * Thay chỗ dòng gốc bằng một TextView rộng hơn, tự cuộn ngay từ lúc hiện (marquee của Android
+     * luôn đợi hơn 1 giây). Dòng gốc chỉ bị làm trong suốt, và chỉ khi bản thay thế đã sẵn sàng.
+     */
+    private static final class Run {
+        private static final float DP_PER_SECOND = 30f;
+        private static final String GAP = "            ";
+        private TextView copy;
+        private View hiding;
+        private String shown;
+        private float stride;
+        private long started;
+
+        void update(View view, ViewGroup root, boolean wanted, int width) {
+            TextView source = textIn(view);
+            // setTransitionAlpha cần Android 10; không đụng tới alpha của dòng gốc.
+            if (!wanted || source == null || !view.isShown() || source.getHeight() == 0
+                    || Build.VERSION.SDK_INT < 29) {
+                stop();
+                return;
+            }
+            float density = source.getResources().getDisplayMetrics().density;
+            if (copy == null || copy.getParent() != root || hiding != view) {
+                stop();
+                copy = new TextView(source.getContext());
+                copy.setSingleLine(true);
+                copy.setHorizontallyScrolling(true);
+                copy.setHorizontalFadingEdgeEnabled(true);
+                copy.setFadingEdgeLength(Math.round(20 * density));
+                copy.setIncludeFontPadding(source.getIncludeFontPadding());
+                copy.setPadding(source.getPaddingLeft(), source.getPaddingTop(),
+                        source.getPaddingRight(), source.getPaddingBottom());
+                copy.setGravity((source.getGravity() & Gravity.VERTICAL_GRAVITY_MASK) | Gravity.LEFT);
+                root.addView(copy, new ViewGroup.LayoutParams(width, source.getHeight()));
+                hiding = view;
+                shown = null;
+            }
+            String text = source.getText().toString();
+            boolean changed = !text.equals(shown);
+            if (changed) {
+                shown = text;
+                started = SystemClock.uptimeMillis();
+                copy.setTextSize(TypedValue.COMPLEX_UNIT_PX, source.getTextSize());
+                copy.setTypeface(source.getTypeface());
+                copy.setLetterSpacing(source.getLetterSpacing());
+                copy.getPaint().setFakeBoldText(source.getPaint().isFakeBoldText());
+                // Hai bản nối nhau để chữ trôi vòng không có khoảng trống dài.
+                SpannableStringBuilder loop = new SpannableStringBuilder(source.getText()).append(GAP);
+                stride = Layout.getDesiredWidth(loop, copy.getPaint());
+                copy.setText(loop.append(source.getText()));
+            }
+            if (copy.getCurrentTextColor() != source.getCurrentTextColor())
+                copy.setTextColor(source.getCurrentTextColor());
+            // Đặt khung ngay để vẽ được từ khung hình đầu tiên, không chờ lượt bố cục sau.
+            if (changed || copy.getWidth() != width || copy.getHeight() != source.getHeight()) {
+                copy.getLayoutParams().width = width;
+                copy.getLayoutParams().height = source.getHeight();
+                copy.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(source.getHeight(), View.MeasureSpec.EXACTLY));
+                copy.layout(copy.getLeft(), copy.getTop(), copy.getLeft() + width,
+                        copy.getTop() + source.getHeight());
+            }
+            int[] at = new int[2], base = new int[2];
+            source.getLocationOnScreen(at);
+            root.getLocationOnScreen(base);
+            copy.setTranslationX(at[0] - base[0] - copy.getLeft());
+            copy.setTranslationY(at[1] - base[1] - copy.getTop());
+            copy.setAlpha(view.getAlpha());
+            if (stride > 0f)
+                copy.setScrollX((int) ((SystemClock.uptimeMillis() - started) * DP_PER_SECOND * density / 1000f % stride));
+            view.setTransitionAlpha(copy.getWidth() > 0 && copy.getLayout() != null ? 0f : 1f);
+            root.postInvalidateOnAnimation();
+        }
+
+        void stop() {
+            if (hiding != null && Build.VERSION.SDK_INT >= 29) hiding.setTransitionAlpha(1f);
+            hiding = null;
+            if (copy != null && copy.getParent() instanceof ViewGroup) ((ViewGroup) copy.getParent()).removeView(copy);
+            copy = null;
+        }
+    }
+
+    private final java.util.Set<View> widened = new java.util.HashSet<>();
+
+    // Bề rộng do ConstraintLayout đặt (dừng trước cụm nút), nên đo và đặt lại trước khi vẽ.
+    private void widen(View view, boolean wide, int width) {
+        if (wide && view.getWidth() < width && view.getHeight() > 0) {
+            view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(view.getHeight(), View.MeasureSpec.EXACTLY));
+            view.layout(view.getLeft(), view.getTop(), view.getLeft() + width, view.getBottom());
+            widened.add(view);
+        } else if (!wide && widened.remove(view)) {
+            view.requestLayout();
+        }
     }
 
     private View previewList, previewGradients;
@@ -290,6 +417,10 @@ final class TitleBlock {
     }
 
     private void reset() {
+        titleRun.stop();
+        subtitleRun.stop();
+        for (View view : widened) view.requestLayout();
+        widened.clear();
         if (title != null) title.setTranslationY(0f);
         if (subtitle != null) subtitle.setTranslationY(0f);
         for (View button : buttons) button.setTranslationY(0f);

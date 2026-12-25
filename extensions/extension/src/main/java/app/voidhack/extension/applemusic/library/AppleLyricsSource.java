@@ -58,6 +58,32 @@ public final class AppleLyricsSource {
         return false;
     }
 
+    /** Phân tích âm thanh của Apple (bpm, key, beats); null nếu Apple không có cho bài này. */
+    public static JSONObject analysis(String mediaId, String title, String artist, long durationMs)
+            throws IOException, JSONException {
+        UnavailableCatalog catalog = new UnavailableCatalog(new AtomicBoolean());
+        if (storefront == null) storefront = catalog.resolveStorefront().storefront;
+        String id = mediaId != null && mediaId.matches("[1-9][0-9]{0,18}")
+            ? mediaId : search(catalog, title, artist, durationMs);
+        if (id == null) return null;
+        JSONObject root;
+        try {
+            root = get(catalog, BASE + storefront + "/songs/" + id + "?include=audio-analysis");
+        } catch (LibraryDaap.Failure failure) {
+            if (failure.kind != LibraryDaap.Kind.HTTP || failure.status != 404) throw failure;
+            return null;
+        }
+        JSONObject song = first(root);
+        JSONObject relationships = song == null ? null : song.optJSONObject("relationships");
+        JSONObject analysis = first(relationships == null ? null : relationships.optJSONObject("audio-analysis"));
+        return analysis == null ? null : analysis.optJSONObject("attributes");
+    }
+
+    private static JSONObject first(JSONObject parent) {
+        JSONArray data = parent == null ? null : parent.optJSONArray("data");
+        return data == null ? null : data.optJSONObject(0);
+    }
+
     // Chỉ nhận kết quả trùng tên và lệch không quá 3 giây, tránh lấy nhầm lời.
     private static String search(UnavailableCatalog catalog, String title, String artist, long durationMs)
             throws IOException, JSONException {

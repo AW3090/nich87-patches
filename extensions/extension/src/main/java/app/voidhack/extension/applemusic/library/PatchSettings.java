@@ -16,6 +16,7 @@ import android.widget.Switch;
 import android.widget.Toast;
 
 import app.voidhack.extension.applemusic.appearance.SettingsPage;
+import app.voidhack.extension.applemusic.analysis.TempoKeyController;
 import app.voidhack.extension.applemusic.canvas.CanvasSettings;
 import app.voidhack.extension.applemusic.font.FontController;
 import app.voidhack.extension.applemusic.glass.GlassSettings;
@@ -54,6 +55,7 @@ public final class PatchSettings {
     static boolean unavailableRepair() { return false; }
     static boolean discord() { return false; }
     static boolean canvas() { return false; }
+    static boolean tempoKey() { return false; }
     static boolean backgroundPlayback() { return false; }
 
     public static boolean hasCanvas() { return canvas(); }
@@ -99,7 +101,7 @@ public final class PatchSettings {
 
     private static boolean hasAppearance(Context context) {
         return customFont() || navigation() || hasGlass() || hasBottomBarMinimizer(context) || immersive()
-                || canvas();
+                || canvas() || tempoKey();
     }
 
     private static boolean hasBottomBarMinimizer(Context context) {
@@ -240,6 +242,12 @@ public final class PatchSettings {
             if (immersive()) {
                 addActionRow(group, ImmersiveSettings.settingsTitle(activity), ImmersiveSettings.summary(activity),
                         () -> ImmersiveSettings.open(activity, refresh));
+            }
+            if (tempoKey()) {
+                separateRows(group);
+                AppleToggle tempo = addSwitchRow(group, TempoKeyController.title(), TempoKeyController.summary(),
+                        TempoKeyController.enabled(activity), on -> TempoKeyController.setEnabled(activity, on));
+                ((View) tempo.getParent()).setPadding(0, dp(10), 0, dp(10));
             }
             if (canvas()) {
                 separateRows(group);
