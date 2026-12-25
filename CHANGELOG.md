@@ -1,3 +1,13 @@
+## [1.15.0-dev.2](https://github.com/AW3090/nich87-patches/compare/v1.15.0-dev.1...v1.15.0-dev.2) (2026-12-25)
+
+### 🐛 Bug Fixes
+
+* avoid optional constraintlayout params dependency ([877fc4e](https://github.com/AW3090/nich87-patches/commit/877fc4e3f0f10dfcb3e9287302d52411673fc9a0))
+* handle compilation albums and fix bytecode verification in album artist navigation ([abeef5d](https://github.com/AW3090/nich87-patches/commit/abeef5d47ec1848977f64ac941d436d433fb57bd))
+* recover album artist navigation ([aa2dcb2](https://github.com/AW3090/nich87-patches/commit/aa2dcb20407e9a8c5458c3d756a3400414589ff2))
+* refresh multiple playlist added state ([3243870](https://github.com/AW3090/nich87-patches/commit/3243870f5a472c95df05a17dabb8dc2253c85b1e))
+* use native header and checkboxes for multiple playlist selection ([0434d67](https://github.com/AW3090/nich87-patches/commit/0434d67f875e1d5462227bc904a7adbafbb68716))
+
 ## [1.15.0-dev.1](https://github.com/AW3090/nich87-patches/compare/v1.14.0...v1.15.0-dev.1) (2026-12-25)
 
 ### ✨ New Features

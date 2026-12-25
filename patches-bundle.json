@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-25T18:31:29",
-  "description": "## [1.15.0-dev.1](https://github.com/AW3090/nich87-patches/compare/v1.14.0...v1.15.0-dev.1) (2026-12-25)\n\n### ✨ New Features\n\n* bump version to 1.15.0-dev.1 ([5f854eb](https://github.com/AW3090/nich87-patches/commit/5f854ebfef50e27cd099dda6e031b52c1db822ac))\n* bump version to 1.15.0-dev.1 ([af190da](https://github.com/AW3090/nich87-patches/commit/af190da748132b0a045d6ecfc9b00c2a6c1dec7b))",
-  "download_url": "https://github.com/AW3090/nich87-patches/releases/download/v1.15.0-dev.1/patches-1.15.0-dev.1.mpp",
+  "created_at": "2026-12-25T18:38:32",
+  "description": "## [1.15.0-dev.2](https://github.com/AW3090/nich87-patches/compare/v1.15.0-dev.1...v1.15.0-dev.2) (2026-12-25)\n\n### 🐛 Bug Fixes\n\n* avoid optional constraintlayout params dependency ([877fc4e](https://github.com/AW3090/nich87-patches/commit/877fc4e3f0f10dfcb3e9287302d52411673fc9a0))\n* handle compilation albums and fix bytecode verification in album artist navigation ([abeef5d](https://github.com/AW3090/nich87-patches/commit/abeef5d47ec1848977f64ac941d436d433fb57bd))\n* recover album artist navigation ([aa2dcb2](https://github.com/AW3090/nich87-patches/commit/aa2dcb20407e9a8c5458c3d756a3400414589ff2))\n* refresh multiple playlist added state ([3243870](https://github.com/AW3090/nich87-patches/commit/3243870f5a472c95df05a17dabb8dc2253c85b1e))\n* use native header and checkboxes for multiple playlist selection ([0434d67](https://github.com/AW3090/nich87-patches/commit/0434d67f875e1d5462227bc904a7adbafbb68716))",
+  "download_url": "https://github.com/AW3090/nich87-patches/releases/download/v1.15.0-dev.2/patches-1.15.0-dev.2.mpp",
   "signature_download_url": "",
-  "version": "1.15.0-dev.1"
+  "version": "1.15.0-dev.2"
 }
