@@ -30,6 +30,7 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
+import app.voidhack.extension.applemusic.appearance.AppleToggle;
 import android.widget.TextView;
 
 import app.voidhack.extension.applemusic.appearance.MaterialYouAccent;
@@ -47,6 +48,7 @@ final class MetadataRepairPage {
     private final int background, primary, secondary, accent, fill, separator;
     private final Typeface regular, semibold;
     private TextView progress;
+    private boolean busy;
 
     MetadataRepairPage(Activity activity, String title, Runnable back) {
         this.activity = activity;
@@ -78,7 +80,7 @@ final class MetadataRepairPage {
         close.setImageTintList(ColorStateList.valueOf(accent));
         close.setBackground(ripple(null));
         close.setContentDescription(label("back"));
-        close.setOnClickListener(view -> back.run());
+        close.setOnClickListener(view -> app.voidhack.extension.applemusic.predictiveback.PredictiveBack.close(dialog, back));
         toolbar.addView(close, new FrameLayout.LayoutParams(dp(52), -1, Gravity.START));
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(52)));
         root.addView(line(), new LinearLayout.LayoutParams(-1, 1));
@@ -93,8 +95,10 @@ final class MetadataRepairPage {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(background);
+        app.voidhack.extension.applemusic.predictiveback.PredictiveBack.prepare(dialog);
         dialog.show();
         window.setLayout(-1, -1);
+        app.voidhack.extension.applemusic.predictiveback.PredictiveBack.attach(dialog, root, () -> !busy);
         boolean light = Color.luminance(background) > 0.5;
         window.getInsetsController().setSystemBarsAppearance(light
                         ? WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0,
@@ -118,6 +122,7 @@ final class MetadataRepairPage {
     }
 
     void progress(String message, Runnable stop) {
+        busy = true;
         dialog.setCancelable(false);
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -168,14 +173,12 @@ final class MetadataRepairPage {
         search.setText(query);
         searchRow.addView(search, new LinearLayout.LayoutParams(0, dp(44), 1));
         header.addView(searchRow, new LinearLayout.LayoutParams(-1, -2));
-        Switch scope = new Switch(activity);
-        scope.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        AppleToggle scope = new AppleToggle(activity, accent, color("system_gray"));
         scope.setText(label("romanized_only"));
         scope.setTextColor(primary);
         scope.setTextSize(15);
         scope.setTypeface(regular);
         scope.setChecked(onlyRomanized);
-        scope.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}}, new int[]{accent, color("system_gray")}));
         header.addView(scope, new LinearLayout.LayoutParams(-1, dp(48)));
         LinearLayout tools = new LinearLayout(activity);
         tools.setGravity(Gravity.CENTER_VERTICAL);

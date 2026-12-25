@@ -1,25 +1,20 @@
 package app.voidhack.extension.applemusic.library;
 
 import android.content.Context;
-import android.content.res.Resources;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.Rect;
-import android.graphics.drawable.Drawable;
+import android.os.Bundle;
+import android.os.Looper;
+import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.ImageView;
-
-import androidx.constraintlayout.widget.ConstraintLayout;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.CompoundButton;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,40 +26,51 @@ public final class MultiplePlaylistAdd {
     private static final Map<Object, State> STATES = new WeakHashMap<>();
     private static final Set<Object> CANCELLED_OPERATIONS =
             Collections.newSetFromMap(new WeakHashMap<>());
-    private static WeakReference<Object> activeFragment = new WeakReference<>(null);
+    private static final Map<View, Row> ROWS = new WeakHashMap<>();
+    private static final Map<String, RecentAdditions> RECENT_ADDITIONS = new HashMap<>();
+    private static final PlaylistSelection.Dialogs DIALOGS = new PlaylistSelection.Dialogs();
+    private static final long RECENT_ADDITIONS_TTL_MS = 5 * 60 * 1000L;
 
     private MultiplePlaylistAdd() {}
 
     public static synchronized void onViewCreated(Object fragment) {
-        if (fragment == null) return;
-        if (!supportsSingleSong(fragment)) return;
-        State state = STATES.get(fragment);
-        if (state == null) {
-            state = new State();
-            STATES.put(fragment, state);
-        }
-        activeFragment = new WeakReference<>(fragment);
-        updateUi(fragment, state);
+        State state = ensureState(fragment);
+        if (state == null) return;
+        applyRecentAdditions(fragment);
+        updateUi(state.session);
     }
 
     public static synchronized void onDestroyView(Object fragment) {
-        if (fragment == null) return;
         State state = STATES.remove(fragment);
-        if (state != null && state.processing) CANCELLED_OPERATIONS.add(fragment);
-        if (activeFragment.get() == fragment) activeFragment = new WeakReference<>(null);
+        if (state == null) return;
+        if (state.session.processing()) {
+            CANCELLED_OPERATIONS.add(fragment);
+            state.session.cancel();
+            DIALOGS.clearPendingFolder(state.session);
+            updateUi(state.session);
+        }
+        Object parent = invokeNoArg(fragment, "getParentFragment");
+        if (Boolean.TRUE.equals(invokeNoArg(fragment, "isRemoving"))
+                || Boolean.TRUE.equals(invokeNoArg(parent, "isRemoving"))) {
+            DIALOGS.clearPendingFolder(state.session);
+        }
+        ROWS.entrySet().removeIf(entry -> {
+            if (entry.getValue().owner != state) return false;
+            entry.getValue().restore(entry.getKey());
+            return true;
+        });
     }
 
-    /** Called by the patched row callback. Unsupported add flows stay native. */
     public static synchronized void onPlaylistClicked(Object fragment, Object playlist) {
-        if (fragment == null || playlist == null) return;
-        if (!supportsSingleSong(fragment)) {
+        State state = ensureState(fragment);
+        if (state == null) {
             invokeNativeSelect(fragment, playlist);
             return;
         }
-        State state = stateFor(fragment);
-        if (state.processing) return;
+        if (state.session.processing()) return;
         if (isFolder(playlist)) {
-            invokeNativeSelect(fragment, playlist);
+            DIALOGS.enterFolder(state.session);
+            if (!invokeNativeSelect(fragment, playlist)) DIALOGS.enterFolder(null);
             return;
         }
         Long pid = persistentId(playlist);
@@ -72,125 +78,83 @@ public final class MultiplePlaylistAdd {
             invokeNativeSelect(fragment, playlist);
             return;
         }
-        if (state.selected.containsKey(pid)) {
-            state.selected.remove(pid);
-        } else {
-            state.selected.put(pid, playlist);
-        }
-        activeFragment = new WeakReference<>(fragment);
-        updateUi(fragment, state);
+        if (!state.session.contains(pid) && isAlreadyAdded(fragment, state.session, pid)) return;
+        state.session.toggle(pid, playlist);
+        updateUi(state.session);
     }
 
-    /** Handles the dialog's normal check button when the action-mode toolbar is not used. */
     public static synchronized boolean onPositiveOptionClicked(Object fragment, Object menuItem) {
-        if (fragment == null || menuItem == null) return false;
-        Object itemId = invokeNoArg(menuItem, "getItemId");
-        int positiveId = resourceId(fragment, "id", "menu_item_positive_option");
-        if (!(itemId instanceof Number) || positiveId == 0
-                || ((Number) itemId).intValue() != positiveId) {
-            return false;
-        }
         State state = STATES.get(fragment);
-        if (state == null || state.selected.isEmpty()) return false;
-        if (state.processing) return true;
-        confirm(fragment);
-        return true;
-    }
-
-    public static synchronized void confirm(Object fragment) {
-        State state = STATES.get(fragment);
-        if (fragment == null || state == null || state.processing || state.selected.isEmpty()) return;
-        state.queue = new ArrayList<>(state.selected.values());
-        state.next = 0;
-        state.processing = true;
-        updateUi(fragment, state);
-        startNext(fragment, state);
-    }
-
-    public static synchronized void cancel(Object fragment) {
-        State state = STATES.get(fragment);
-        if (state == null || state.processing) return;
-        state.selected.clear();
-        state.queue.clear();
-        state.next = 0;
-        state.processing = false;
-        updateUi(fragment, state);
-    }
-
-    /** Returns the result the native coroutine should use for its existing branch. */
-    public static synchronized boolean onNativeAddResult(Object fragment, boolean success) {
-        if (fragment != null && CANCELLED_OPERATIONS.remove(fragment)) return false;
-        State state = STATES.get(fragment);
-        if (state == null || !state.processing) return success;
-        if (!success) {
-            for (int index = 0; index < state.next && index < state.queue.size(); index++) {
-                Long pid = persistentId(state.queue.get(index));
-                if (pid != null) state.selected.remove(pid);
-            }
-            state.queue.clear();
-            state.next = 0;
-            state.processing = false;
-            updateUi(fragment, state);
-            return false;
-        }
-        state.next++;
-        if (state.next < state.queue.size()) {
+        if (state == null || !(menuItem instanceof MenuItem)) return false;
+        Context context = (Context) invokeNoArg(fragment, "getContext");
+        if (context == null) return false;
+        int positiveId = context.getResources().getIdentifier(
+                "menu_item_positive_option", "id", context.getPackageName());
+        if (positiveId == 0 || ((MenuItem) menuItem).getItemId() != positiveId) return false;
+        if (state.session.canConfirm()) {
+            state.session.begin();
+            updateUi(state.session);
             startNext(fragment, state);
-            return false;
         }
-        state.selected.clear();
-        state.queue.clear();
-        state.next = 0;
-        state.processing = false;
-        updateUi(fragment, state);
         return true;
     }
 
-    /** Marks a visible native row after Epoxy/DataBinding has rebound it. */
-    public static synchronized void onRowBound(Object playlist, Object binding) {
-        if (playlist == null || binding == null) return;
-        Long pid = persistentId(playlist);
-        Object fragment = activeFragment.get();
-        State state = fragment == null ? null : STATES.get(fragment);
-        if (pid == null || state == null) return;
-        View root = bindingRoot(binding);
-        if (root == null) return;
-        View icon = findStatusIcon(root);
-        if (icon == null) return;
-        if (!(icon instanceof ImageView)) return;
-        ImageView image = (ImageView) icon;
-        Row row = state.rows.get(root);
-        if (row == null || row.pid != pid) {
-            // Data binding does not restore the favorite drawable because it only binds
-            // the visibility flag. Restore any overlay before this root is reused.
-            if (row != null) row.reset(root);
-            row = new Row(pid, image);
-            state.rows.put(root, row);
-        }
-        row.render(state.selected.containsKey(pid), root);
-    }
-
-    private static State stateFor(Object fragment) {
+    public static synchronized boolean onNativeAddResult(Object fragment, boolean success) {
+        if (CANCELLED_OPERATIONS.remove(fragment)) return false;
         State state = STATES.get(fragment);
-        if (state == null) {
-            state = new State();
-            STATES.put(fragment, state);
+        if (state == null || !state.session.processing()) return success;
+        Long addedPid = success ? persistentId(state.session.current()) : null;
+        boolean dismiss = state.session.complete(success);
+        if (success && addedPid != null) {
+            rememberRecentAddition(fragment, addedPid);
+            publishAlreadyAdded(fragment, state.session, addedPid);
         }
-        return state;
+        updateUi(state.session);
+        if (success && dismiss) refreshNativePlaylistQuery(fragment);
+        if (state.session.processing()) startNext(fragment, state);
+        return dismiss;
     }
 
     private static void startNext(Object fragment, State state) {
-        if (state.next >= state.queue.size()) return;
-        if (!invokeNativeSelect(fragment, state.queue.get(state.next))) {
-            for (int index = 0; index < state.next && index < state.queue.size(); index++) {
-                Long pid = persistentId(state.queue.get(index));
-                if (pid != null) state.selected.remove(pid);
-            }
-            state.processing = false;
-            state.queue.clear();
-            state.next = 0;
-            updateUi(fragment, state);
+        if (!invokeNativeSelect(fragment, state.session.current())) {
+            state.session.complete(false);
+            updateUi(state.session);
         }
+    }
+
+    /** Rebinding can change the playlist, folder status or owning picker. */
+    public static synchronized void onRowBound(Object fragment, Object playlist, Object binding) {
+        State state = ensureState(fragment);
+        if (state != null) applyRecentAdditions(fragment);
+        View root = bindingRoot(binding);
+        if (root == null) return;
+        int checkBoxId = root.getResources().getIdentifier(
+                "edit_mode_item_check", "id", root.getContext().getPackageName());
+        CompoundButton checkBox = root.findViewById(checkBoxId);
+        if (checkBox == null) return;
+        // RecyclerView can replace the accessibility delegate between bindings.
+        Row previous = ROWS.remove(root);
+        if (previous != null && root.getAccessibilityDelegate() == previous) {
+            root.setAccessibilityDelegate(previous.original);
+        }
+        Long pid = persistentId(playlist);
+        boolean eligible = state != null && pid != null && !isFolder(playlist);
+        // Barrier starts GONE, which would always apply the zero gone margin.
+        // Keep it invisible so the text retains its 8dp inset next to the button.
+        int barrierId = root.getResources().getIdentifier(
+                "end_barrier", "id", root.getContext().getPackageName());
+        View barrier = root.findViewById(barrierId);
+        if (barrier != null) barrier.setVisibility(eligible ? View.INVISIBLE : View.GONE);
+        if (!eligible) {
+            checkBox.setVisibility(View.GONE);
+            checkBox.setChecked(false);
+            root.setActivated(false);
+            return;
+        }
+        Row row = new Row(state, pid, checkBox, root.getAccessibilityDelegate());
+        ROWS.put(root, row);
+        root.setAccessibilityDelegate(row);
+        row.render(root);
     }
 
     private static boolean invokeNativeSelect(Object fragment, Object playlist) {
@@ -206,16 +170,16 @@ public final class MultiplePlaylistAdd {
         }
     }
 
-    private static boolean supportsSingleSong(Object fragment) {
+    private static boolean supportsPlaylistAdd(Object fragment) {
         Object vm = selectViewModel(fragment);
         if (vm == null) return false;
-        Object multiple = invokeNoArg(vm, "getIsAddingMultipleItems");
-        if (!(multiple instanceof Boolean)) multiple = invokeNoArg(vm, "isAddingMultipleItems");
-        if (Boolean.TRUE.equals(multiple)) return false;
         Object item = invokeNoArg(vm, "getItemToAddToPlaylist");
-        if (item == null) return false;
-        Object contentType = invokeNoArg(item, "getContentType");
-        return contentType instanceof Number && ((Number) contentType).intValue() == 1;
+        Object multiple = invokeNoArg(vm, "getIsAddingMultipleItems");
+        if (item == null && !Boolean.TRUE.equals(multiple)) return false;
+        // The same native destination picker is used for a song, an album, a
+        // playlist and the multi-item library flow. Keep all of those paths in
+        // the selection mode. Folders are navigation targets, not addable items.
+        return item == null || !isFolder(item);
     }
 
     private static Object selectViewModel(Object fragment) {
@@ -234,6 +198,127 @@ public final class MultiplePlaylistAdd {
         return null;
     }
 
+    private static boolean isAlreadyAdded(Object fragment, PlaylistSelection session, long pid) {
+        if (session.wasAdded(pid)) return true;
+        Object model = selectViewModel(fragment);
+        Object liveData = model == null ? null : invokeNoArg(model, "getLibraryUserPlaylistWithAddToPlaylistItem");
+        Object value = invokeNoArg(liveData, "getValue");
+        if (value instanceof Set && containsLong((Set<?>) value, pid)) return true;
+        Object source = addedPlaylistResultLiveData(model);
+        value = invokeNoArg(source, "getValue");
+        return value instanceof Set && containsLong((Set<?>) value, pid);
+    }
+
+    private static boolean containsLong(Set<?> values, long pid) {
+        for (Object value : values) {
+            if (value instanceof Number && ((Number) value).longValue() == pid) return true;
+        }
+        return false;
+    }
+
+    private static void publishAlreadyAdded(Object fragment, PlaylistSelection session, long pid) {
+        for (Map.Entry<Object, State> entry : STATES.entrySet()) {
+            State state = entry.getValue();
+            if (state == null || state.session != session) continue;
+            Object model = selectViewModel(entry.getKey());
+            Object liveData = addedPlaylistResultLiveData(model);
+            if (liveData == null) continue;
+            LinkedHashSet<Long> values = new LinkedHashSet<>();
+            Object current = invokeNoArg(liveData, "getValue");
+            if (current instanceof Set) {
+                for (Object value : (Set<?>) current) {
+                    if (value instanceof Number) values.add(((Number) value).longValue());
+                }
+            }
+            values.add(pid);
+            setLiveDataValue(liveData, values);
+        }
+    }
+
+    private static Object addedPlaylistResultLiveData(Object model) {
+        if (model == null) return null;
+        for (Method method : allMethods(model.getClass())) {
+            if (method.getParameterTypes().length != 0) continue;
+            if (!method.getName().contains("WithAddToPlaylistItemResult")) continue;
+            if (!method.getReturnType().getName().equals("androidx.lifecycle.MutableLiveData")) continue;
+            return invoke(model, method);
+        }
+        return null;
+    }
+
+    private static void setLiveDataValue(Object liveData, Set<Long> values) {
+        if (liveData == null) return;
+        // The native add coroutine resumes on the main dispatcher. postValue is used
+        // as a fallback for builds that resume the callback from a worker thread.
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            invoke(liveData, "setValue", Set.class, values);
+        } else {
+            invoke(liveData, "postValue", Set.class, values);
+        }
+    }
+
+    private static void refreshNativePlaylistQuery(Object fragment) {
+        Object model = selectViewModel(fragment);
+        if (model == null) return;
+        Method method = findMethod(model.getClass(), "getRecentAndUserPlaylistFromLibrary", null);
+        if (method != null) invoke(model, method, new Object[]{null});
+    }
+
+    private static void applyRecentAdditions(Object fragment) {
+        pruneRecentAdditions(System.currentTimeMillis());
+        String key = itemKey(fragment);
+        if (key == null) return;
+        RecentAdditions recent = RECENT_ADDITIONS.get(key);
+        if (recent == null) return;
+        Object model = selectViewModel(fragment);
+        Object liveData = addedPlaylistResultLiveData(model);
+        if (liveData == null) return;
+        LinkedHashSet<Long> values = new LinkedHashSet<>();
+        Object current = invokeNoArg(liveData, "getValue");
+        if (current instanceof Set) {
+            for (Object value : (Set<?>) current) {
+                if (value instanceof Number) values.add(((Number) value).longValue());
+            }
+        }
+        if (values.containsAll(recent.playlistIds)) {
+            RECENT_ADDITIONS.remove(key);
+            return;
+        }
+        values.addAll(recent.playlistIds);
+        setLiveDataValue(liveData, values);
+    }
+
+    private static void rememberRecentAddition(Object fragment, long pid) {
+        long now = System.currentTimeMillis();
+        pruneRecentAdditions(now);
+        String key = itemKey(fragment);
+        if (key == null) return;
+        RecentAdditions recent = RECENT_ADDITIONS.get(key);
+        if (recent == null || now - recent.createdAt > RECENT_ADDITIONS_TTL_MS) {
+            recent = new RecentAdditions(now);
+            RECENT_ADDITIONS.put(key, recent);
+        }
+        recent.playlistIds.add(pid);
+    }
+
+    private static void pruneRecentAdditions(long now) {
+        RECENT_ADDITIONS.entrySet().removeIf(entry ->
+                now - entry.getValue().createdAt > RECENT_ADDITIONS_TTL_MS);
+    }
+
+    private static String itemKey(Object fragment) {
+        Object model = selectViewModel(fragment);
+        Object item = model == null ? null : invokeNoArg(model, "getItemToAddToPlaylist");
+        if (item == null) return null;
+        Object persistentId = invokeNoArg(item, "getPersistentId");
+        Object id = invokeNoArg(item, "getId");
+        boolean hasPersistentId = persistentId instanceof Number
+                && ((Number) persistentId).longValue() != 0L;
+        if (!hasPersistentId && id == null) return null;
+        return "pid=" + (hasPersistentId ? ((Number) persistentId).longValue() : "")
+                + ";id=" + (id == null ? "" : id.toString());
+    }
+
     private static boolean isFolder(Object playlist) {
         Object value = invokeNoArg(playlist, "isFolder");
         if (value instanceof Boolean) return (Boolean) value;
@@ -242,28 +327,50 @@ public final class MultiplePlaylistAdd {
         return value instanceof Boolean && (Boolean) value;
     }
 
-    private static void updateUi(Object fragment, State state) {
-        Object dialogHostViewModel = dialogHostViewModel(fragment);
-        if (dialogHostViewModel != null) {
-            boolean active = !state.selected.isEmpty();
-            invoke(dialogHostViewModel, "notifyActionModeActive", boolean.class, active);
-            // Keep the native disabled check button visible until the first playlist is
-            // selected. The action-mode toolbar then owns the confirm action and title.
-            invoke(dialogHostViewModel, "notifyPositiveOptionVisible", boolean.class, !active);
-            invoke(dialogHostViewModel, "notifyPositiveOptionEnabled", boolean.class,
-                    active && !state.processing);
-            if (active) {
-                String title = "Add to " + state.selected.size() +
-                        (state.selected.size() == 1 ? " playlist" : " playlists");
-                invoke(dialogHostViewModel, "notifyActionModeTitle", String.class, title);
-                setActionModeIcon(fragment, dialogHostViewModel);
-            }
-        }
-        renderRows(state);
+    private static State ensureState(Object fragment) {
+        if (fragment == null) return null;
+        State state = STATES.get(fragment);
+        if (state != null) return state;
+        if (!supportsPlaylistAdd(fragment)) return null;
+        Object parent = invokeNoArg(fragment, "getParentFragment");
+        Object args = invokeNoArg(fragment, "getArguments");
+        boolean folder = args instanceof Bundle && ((Bundle) args).getBoolean("intent_key_is_playlist_folder");
+        state = new State(DIALOGS.open(parent == null ? fragment : parent, folder));
+        STATES.put(fragment, state);
+        return state;
     }
 
-    private static Object dialogHostViewModel(Object fragment) {
-        Object parent = invokeNoArg(fragment, "getParentFragment");
+    private static void updateUi(PlaylistSelection session) {
+        if (session == null) return;
+        boolean positiveEnabled = session.canConfirm();
+        for (Map.Entry<Object, State> entry : STATES.entrySet()) {
+            State state = entry.getValue();
+            if (state == null || state.session != session) continue;
+            Object parent = invokeNoArg(entry.getKey(), "getParentFragment");
+            Object model = dialogHostViewModel(parent);
+            if (model != null) {
+                invoke(model, "notifyPositiveOptionVisible", boolean.class, true);
+                invoke(model, "notifyPositiveOptionEnabled", boolean.class, positiveEnabled);
+                // 7.0.x uses a flat tint. The 7.1 selector already dims disabled buttons.
+                Object view = invokeNoArg(parent, "getView");
+                if (view instanceof View) {
+                    View host = (View) view;
+                    String pkg = host.getContext().getPackageName();
+                    if (host.getResources().getIdentifier("selector_key_color_enabled", "color", pkg) == 0) {
+                        int id = host.getResources().getIdentifier("positive_option", "id", pkg);
+                        View positive = host.findViewById(id);
+                        if (positive != null) positive.setAlpha(positiveEnabled ? 1f : 0.3f);
+                    }
+                }
+            }
+        }
+        for (Map.Entry<View, Row> entry : ROWS.entrySet()) {
+            Row row = entry.getValue();
+            if (row.owner != null && row.owner.session == session) row.render(entry.getKey());
+        }
+    }
+
+    private static Object dialogHostViewModel(Object parent) {
         if (parent == null) return null;
         for (Method method : allMethods(parent.getClass())) {
             if (method.getParameterTypes().length != 0) continue;
@@ -274,56 +381,8 @@ public final class MultiplePlaylistAdd {
         return null;
     }
 
-    private static void setActionModeIcon(Object fragment, Object dialogHostViewModel) {
-        Drawable drawable = actionModeDrawable(fragment);
-        invoke(dialogHostViewModel, "notifyPositiveOptionDrawable", Drawable.class, drawable);
-    }
-
-    /** Supplies the action-mode check icon before the child fragment is attached. */
-    public static Drawable actionModeDrawable(Object fragment) {
-        Resources resources = resources(fragment);
-        if (resources != null) {
-            String packageName = packageName(fragment);
-            int id = drawableResourceId(resources, packageName,
-                    "actionitem_check", "ic_checkmark", "list_checkmark");
-            if (id != 0) {
-                try {
-                    return resources.getDrawable(id).mutate();
-                } catch (Throwable ignored) {
-                    // Fall through to a small self-contained checkmark.
-                }
-            }
-            return new CheckmarkDrawable(resources.getDisplayMetrics().density);
-        }
-        return new CheckmarkDrawable(Resources.getSystem().getDisplayMetrics().density);
-    }
-
-    private static int resourceId(Object fragment, String type, String name) {
-        Resources resources = resources(fragment);
-        return resources == null ? 0 : resources.getIdentifier(name, type, packageName(fragment));
-    }
-
-    private static Resources resources(Object fragment) {
-        Object value = invokeNoArg(fragment, "getResources");
-        return value instanceof Resources ? (Resources) value : null;
-    }
-
-    private static String packageName(Object fragment) {
-        if (fragment instanceof Context) return ((Context) fragment).getPackageName();
-        Object contextObject = invokeNoArg(fragment, "getContext");
-        return contextObject instanceof Context
-                ? ((Context) contextObject).getPackageName() : "com.apple.android.music";
-    }
-
-    private static int drawableResourceId(Resources resources, String packageName, String... names) {
-        for (String name : names) {
-            int id = resources.getIdentifier(name, "drawable", packageName);
-            if (id != 0) return id;
-        }
-        return 0;
-    }
-
     private static View bindingRoot(Object binding) {
+        if (binding == null) return null;
         if (binding instanceof View) return (View) binding;
         Object root = invokeNoArg(binding, "getRoot");
         if (root instanceof View) return (View) root;
@@ -335,23 +394,6 @@ public final class MultiplePlaylistAdd {
             return value instanceof View ? (View) value : null;
         } catch (Throwable ignored) {
             return null;
-        }
-    }
-
-    private static View findStatusIcon(View root) {
-        int id = root.getResources().getIdentifier(
-                "list_favorite_icon_status", "id", root.getContext().getPackageName());
-        if (id != 0) {
-            View found = root.findViewById(id);
-            if (found != null) return found;
-        }
-        return null;
-    }
-
-    private static void renderRows(State state) {
-        for (Map.Entry<View, Row> entry : state.rows.entrySet()) {
-            Row row = entry.getValue();
-            row.render(state.selected.containsKey(row.pid), entry.getKey());
         }
     }
 
@@ -415,107 +457,60 @@ public final class MultiplePlaylistAdd {
     }
 
     private static final class State {
-        final LinkedHashMap<Long, Object> selected = new LinkedHashMap<>();
-        final WeakHashMap<View, Row> rows = new WeakHashMap<>();
-        List<Object> queue = new ArrayList<>();
-        int next;
-        boolean processing;
+        final PlaylistSelection session;
+
+        State(PlaylistSelection session) {
+            this.session = session;
+        }
     }
 
-    private static final class Row {
-        final long pid;
-        final ImageView icon;
-        final int originalVisibility;
-        final CharSequence originalDescription;
-        ImageView checkOverlay;
-        boolean customized;
+    private static final class RecentAdditions {
+        final long createdAt;
+        final Set<Long> playlistIds = new LinkedHashSet<>();
 
-        Row(long pid, ImageView icon) {
+        RecentAdditions(long createdAt) {
+            this.createdAt = createdAt;
+        }
+    }
+
+    private static final class Row extends View.AccessibilityDelegate {
+        final State owner;
+        final long pid;
+        final WeakReference<CompoundButton> checkBox;
+        final View.AccessibilityDelegate original;
+
+        Row(State owner, long pid, CompoundButton checkBox, View.AccessibilityDelegate original) {
+            this.owner = owner;
             this.pid = pid;
-            this.icon = icon;
-            this.originalVisibility = icon.getVisibility();
-            this.originalDescription = icon.getContentDescription();
+            this.checkBox = new WeakReference<>(checkBox);
+            this.original = original;
         }
 
-        void render(boolean selected, View root) {
-            if (selected) {
-                checkOverlay = ensureOverlay(root, checkOverlay, icon);
-                if (checkOverlay != null) {
-                    icon.setVisibility(View.INVISIBLE);
-                    checkOverlay.setVisibility(View.VISIBLE);
-                }
-                icon.setContentDescription("Selected");
-                customized = true;
-            } else {
-                reset(root);
-            }
+        void render(View root) {
+            CompoundButton button = checkBox.get();
+            if (button == null) return;
+            boolean selected = owner.session.contains(pid);
+            button.setVisibility(View.VISIBLE);
+            button.setChecked(selected);
             root.setActivated(selected);
         }
 
-        void reset(View root) {
-            if (!customized) return;
-            icon.setVisibility(originalVisibility);
-            icon.setContentDescription(originalDescription);
-            if (checkOverlay != null) {
-                checkOverlay.setVisibility(View.GONE);
+        void restore(View root) {
+            CompoundButton button = checkBox.get();
+            if (button != null) {
+                button.setVisibility(View.GONE);
+                button.setChecked(false);
             }
-            customized = false;
-        }
-
-        private static ImageView ensureOverlay(View root, ImageView overlay, ImageView source) {
-            if (overlay != null) return overlay;
-            if (!(root instanceof ConstraintLayout)) return null;
-            ImageView created = new ImageView(root.getContext());
-            created.setTag("voidhack.multiple_playlist_check");
-            created.setImageDrawable(actionModeDrawable(root.getContext()));
-            created.setContentDescription("Selected");
-            created.setClickable(false);
-            created.setFocusable(false);
-            ViewGroup.LayoutParams sourceParams = source.getLayoutParams();
-            ConstraintLayout.LayoutParams params = sourceParams == null
-                    ? new ConstraintLayout.LayoutParams(-2, -2)
-                    : new ConstraintLayout.LayoutParams(sourceParams);
-            created.setLayoutParams(params);
-            created.setPadding(source.getPaddingLeft(), source.getPaddingTop(),
-                    source.getPaddingRight(), source.getPaddingBottom());
-            created.setScaleType(source.getScaleType());
-            ((ConstraintLayout) root).addView(created);
-            return created;
-        }
-    }
-
-    private static final class CheckmarkDrawable extends Drawable {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-        private final float density;
-
-        CheckmarkDrawable(float density) {
-            this.density = density;
-            paint.setColor(Color.WHITE);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setStrokeWidth(2.25f * density);
+            root.setActivated(false);
+            if (root.getAccessibilityDelegate() == this) root.setAccessibilityDelegate(original);
         }
 
         @Override
-        public void draw(Canvas canvas) {
-            Rect bounds = getBounds();
-            float left = bounds.left + bounds.width() * 0.22f;
-            float middle = bounds.top + bounds.height() * 0.53f;
-            path.reset();
-            path.moveTo(left, middle);
-            path.lineTo(bounds.left + bounds.width() * 0.43f,
-                    bounds.top + bounds.height() * 0.72f);
-            path.lineTo(bounds.left + bounds.width() * 0.80f,
-                    bounds.top + bounds.height() * 0.29f);
-            canvas.drawPath(path, paint);
+        public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+            if (original != null) original.onInitializeAccessibilityNodeInfo(host, info);
+            else super.onInitializeAccessibilityNodeInfo(host, info);
+            info.setCheckable(true);
+            info.setChecked(owner.session.contains(pid));
         }
-
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
-        @Override public void setColorFilter(android.graphics.ColorFilter filter) { paint.setColorFilter(filter); }
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-        @Override public int getIntrinsicWidth() { return Math.round(24f * density); }
-        @Override public int getIntrinsicHeight() { return Math.round(24f * density); }
     }
 }

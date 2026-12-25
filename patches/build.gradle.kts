@@ -4,12 +4,12 @@ group = "app.voidhack"
 
 patches {
     about {
-        name = "Nich87 Patches"
-        description = "Custom patches by Nich87 for use with Morphe."
-        source = "https://github.com/Nich87/nich87-patches"
-        author = "Nich87"
+        name = "Nich87 x AW3090 Patches"
+        description = "Custom patches by Nich87 and AW3090 for use with Morphe."
+        source = "https://github.com/AW3090/nich87-and-AW3090-patches"
+        author = "Nich87, AW3090"
         contact = "https://github.com/Nich87/nich87-patches/issues"
-        website = "https://github.com/Nich87/nich87-patches"
+        website = "https://github.com/AW3090/nich87-and-AW3090-patches"
         license = "GPLv3"
     }
 }
@@ -198,7 +198,7 @@ tasks.named<JavaCompile>("compileTestJava") {
             "GlassAppearance.java", "CompactBarLayout.java", "GlassPyramidLayout.java")
     })
     source(project(":extensions:extension").fileTree("src/main/java/app/voidhack/extension/applemusic/library") {
-        include("LicenseDocument.java", "LibraryBackup.java", "LibraryImportPlan.java", "LibraryFailure.java", "DaapCodec.java",
+        include("PlaylistSelection.java", "LicenseDocument.java", "LibraryBackup.java", "LibraryImportPlan.java", "LibraryFailure.java", "DaapCodec.java",
             "LibraryDaap.java", "MusicReflection.java", "MusicLibrary.java", "MetadataField.java", "MetadataCatalog.java", "LibraryMetadata.java",
             "UnavailableModels.java", "UnavailableMatcher.java", "UnavailableCatalog.java", "RecentPlayback.java",
             "SmartRules.java", "SmartPlaylistDraft.java", "SmartPlaylist.java", "SmartPlaylistPinPolicy.java",

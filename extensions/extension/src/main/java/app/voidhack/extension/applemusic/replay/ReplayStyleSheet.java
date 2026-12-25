@@ -407,6 +407,7 @@ final class ReplayStyleSheet {
             }
             return false;
         });
+        app.voidhack.extension.applemusic.predictiveback.PredictiveBack.attachSheet(dialog, sheet, () -> dismissAnimated(null));
         dialog.setOnDismissListener(d -> {
             if (currentDialog.get() == d) {
                 currentDialog = new WeakReference<>(null);

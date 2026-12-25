@@ -1,5 +1,7 @@
 package app.voidhack.extension.applemusic.lyrics;
 
+import app.voidhack.extension.applemusic.canvas.CanvasSettings;
+import app.voidhack.extension.applemusic.library.PatchSettings;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ClipData;
@@ -39,6 +41,7 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
+import app.voidhack.extension.applemusic.appearance.AppleToggle;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -1138,6 +1141,18 @@ final class LrclibUi {
         final Runnable[] rebuild = new Runnable[1];
         rebuild[0] = () -> {
             content.removeAllViews();
+
+            if (PatchSettings.hasCanvas()) {
+                LinearLayout lineCard = page.card();
+                page.addSwitchRow(
+                        lineCard,
+                        CanvasSettings.text(activity, "lyric"),
+                        CanvasSettings.text(activity, "lyric_d"),
+                        CanvasSettings.lyricLine(activity),
+                        checked -> CanvasSettings.setLyricLine(activity, checked)
+                );
+                content.addView(lineCard, page.cardParams());
+            }
 
             if (hasSizeSlider) {
                 LinearLayout sizeCard = page.card();
@@ -2601,7 +2616,7 @@ final class LrclibUi {
             }
             back.setBackground(ripple(null));
             back.setContentDescription(LrclibStrings.text(activity, "back"));
-            back.setOnClickListener(v -> dismiss());
+            back.setOnClickListener(v -> app.voidhack.extension.applemusic.predictiveback.PredictiveBack.close(dialog, () -> dismiss()));
             toolbar.addView(back, new FrameLayout.LayoutParams(dp(52), -1, Gravity.START));
             root.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(52)));
             root.addView(separator(), new LinearLayout.LayoutParams(-1, 1));
@@ -2622,6 +2637,7 @@ final class LrclibUi {
                 window.setStatusBarColor(Color.TRANSPARENT);
                 window.setNavigationBarColor(background);
             }
+            app.voidhack.extension.applemusic.predictiveback.PredictiveBack.prepare(dialog);
             dialog.show();
             if (window != null) {
                 window.setLayout(-1, -1);
@@ -2633,6 +2649,7 @@ final class LrclibUi {
                 }
             }
             root.requestApplyInsets();
+            app.voidhack.extension.applemusic.predictiveback.PredictiveBack.attach(dialog, root);
         }
 
         boolean isShowing() {
@@ -2732,14 +2749,9 @@ final class LrclibUi {
             }
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            Switch sw = new Switch(activity);
-            sw.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            AppleToggle sw = new AppleToggle(activity, accent, systemGray);
             sw.setChecked(checked);
             sw.setEnabled(enabled);
-            sw.setThumbTintList(new ColorStateList(
-                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
-                    new int[]{accent, systemGray}
-            ));
             if (enabled) {
                 sw.setOnCheckedChangeListener((buttonView, isChecked) -> onChanged.accept(isChecked));
                 row.setOnClickListener(v -> sw.toggle());

@@ -38,6 +38,9 @@ private const val EXO_PLAYER_API = "Lcom/google/android/exoplayer2/Player;"
 private const val QUEUE = "Lcom/apple/android/music/playback/queue/PlaybackQueueManager;"
 private const val QUEUE_UPDATE = "Lcom/apple/android/music/playback/queue/PlaybackQueueUpdate;"
 private const val READ_MODE = "$SWITCH->mode()I"
+// Mode dùng để ép chất lượng: trả về mặc định khi đang dùng dữ liệu di động.
+private const val FORMAT = "Lcom/google/android/exoplayer2/Format;"
+private const val QUALITY_MODE = "$SWITCH->qualityMode()I"
 private const val APPLY_MODE = "$EXO_PLAYER->voidhackApplyQualityModeIfNeeded()Z"
 private const val MODE_BEST_QUALITY = 1
 private const val MODE_ATMOS = 2
@@ -203,7 +206,7 @@ val playbackQualitySwitchPatch = bytecodePatch(
             it.name == "getAudioQualitySetting" && it.parameterTypes.isEmpty() && it.returnType == AUDIO_QUALITY
         }
         getQuality.prefixWithDefault("""
-            invoke-static {}, $READ_MODE
+            invoke-static {}, $QUALITY_MODE
             move-result v0
             if-eqz v0, :native
             sget-object v0, $AUDIO_QUALITY->HIGH_RES_LOSSLESS:$AUDIO_QUALITY
@@ -213,13 +216,30 @@ val playbackQualitySwitchPatch = bytecodePatch(
             it.name == "isLosslessEnabled" && it.parameterTypes.isEmpty() && it.returnType == "Z"
         }
         isLosslessEnabled.prefixWithDefault("""
-            invoke-static {}, $READ_MODE
+            invoke-static {}, $QUALITY_MODE
             move-result v0
             if-eqz v0, :native
             invoke-virtual/range {p0 .. p0}, $BASE_CONTEXT->isEnhancedAudioEnabled()Z
             move-result v0
             return v0
         """)
+
+        // Giảm mẫu: predicate chọn luồng ALAC bỏ qua các luồng vượt khả năng của thiết bị đầu ra.
+        val losslessFilter = mutableClassDefBy(TRACK_SELECTOR).methods.single {
+            it.name == "lambda\$getLosslessAdaptiveVariants\$3" && it.parameterTypes == listOf("Z", FORMAT)
+        }
+        losslessFilter.addInstructionsWithLabels(
+            0,
+            """
+                iget v0, p1, $FORMAT->sampleRate:I
+                invoke-static {v0}, $SWITCH->exceedsOutput(I)Z
+                move-result v0
+                if-eqz v0, :native
+                const/4 v0, 0x0
+                return v0
+            """,
+            ExternalLabel("native", losslessFilter.getInstruction(0)),
+        )
 
         installDownloadFallback()
         pinHighestQuality()
@@ -445,7 +465,7 @@ private fun BytecodePatchContext.pinHighestQuality() {
         registers = 3,
         accessFlags = AccessFlags.PRIVATE.value or AccessFlags.STATIC.value,
         body = """
-            invoke-static {}, $READ_MODE
+            invoke-static {}, $QUALITY_MODE
             move-result v0
             const/4 v1, $MODE_BEST_QUALITY
             if-ne v0, v1, :native

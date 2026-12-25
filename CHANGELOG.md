@@ -1,3 +1,33 @@
+## [1.14.0-dev.25](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.24...v1.14.0-dev.25) (2026-12-24)
+
+### 🐛 Bug Fixes
+
+* refresh multiple playlist added state ([3243870](https://github.com/Nich87/nich87-patches/commit/3243870f5a472c95df05a17dabb8dc2253c85b1e))
+
+## [1.14.0-dev.24](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.23...v1.14.0-dev.24) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* use native header and checkboxes for multiple playlist selection ([0434d67](https://github.com/Nich87/nich87-patches/commit/0434d67f875e1d5462227bc904a7adbafbb68716))
+
+## [1.14.0-dev.23](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.22...v1.14.0-dev.23) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* handle compilation albums and fix bytecode verification in album artist navigation ([abeef5d](https://github.com/Nich87/nich87-patches/commit/abeef5d47ec1848977f64ac941d436d433fb57bd))
+
+## [1.14.0-dev.22](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.21...v1.14.0-dev.22) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* recover album artist navigation ([aa2dcb2](https://github.com/Nich87/nich87-patches/commit/aa2dcb20407e9a8c5458c3d756a3400414589ff2))
+
+## [1.14.0-dev.21](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.20...v1.14.0-dev.21) (2026-12-23)
+
+### 🐛 Bug Fixes
+
+* avoid optional constraintlayout params dependency ([877fc4e](https://github.com/Nich87/nich87-patches/commit/877fc4e3f0f10dfcb3e9287302d52411673fc9a0))
+
 ## [1.14.0-dev.20](https://github.com/Nich87/nich87-patches/compare/v1.14.0-dev.19...v1.14.0-dev.20) (2026-12-23)
 
 ### ✨ New Features

@@ -50,6 +50,7 @@ final class LyricsEditSheet {
         root.setFocusableInTouchMode(true);
         root.setForceDarkAllowed(false);
         dialog.setContentView(root);
+        app.voidhack.extension.applemusic.predictiveback.PredictiveBack.attachSheet(dialog, root, dialog::cancel);
 
         Window window = dialog.getWindow();
         if (window == null) return;

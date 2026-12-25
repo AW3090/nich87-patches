@@ -788,6 +788,52 @@ public final class AudioQualityMonitor {
         return configured != null ? configured : MUSIC_ATTRIBUTES;
     }
 
+    private static volatile long rateAt;
+    private static volatile int rateCached;
+
+    /** Tần số lấy mẫu tối đa của thiết bị đầu ra hiện tại; 0 nếu không biết. */
+    static int outputMaxRateHz(Context context) {
+        if (System.currentTimeMillis() - rateAt < 2000) return rateCached;
+        int max = 0;
+        try {
+            AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            // Phải truyền AudioTrack đang phát như màn hình Audio Quality làm ở trên, nếu không
+            // getDevices() liệt kê chung chung và không trả về tần số lấy mẫu mà thiết bị hỗ trợ.
+            AudioTrack liveTrack = activeTrackRef.get();
+            if (liveTrack != null && !isTrackAlive(liveTrack)) liveTrack = null;
+            AudioDeviceInfo device = resolveActiveOutputDevice(am, liveTrack);
+            if (device != null) {
+                for (int rate : collectSupportedSampleRates(device)) max = Math.max(max, rate);
+                int type = device.getType();
+                if (max == 0 && (type == AudioDeviceInfo.TYPE_USB_DEVICE || type == AudioDeviceInfo.TYPE_USB_HEADSET)
+                        && UsbDirectAudioEngine.isEnabled(context))
+                    max = UsbDirectAudioEngine.captureStatus(context).maxSampleRateHz;
+                if (max == 0) {
+                    switch (type) {
+                        case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+                            BluetoothCodecProbe codec = probeBluetoothCodecSafely(context, device.getAddress(),
+                                String.valueOf(device.getProductName()));
+                            max = codec.sampleRateHz > 0 ? codec.sampleRateHz : 48000;
+                            break;
+                        case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER:
+                        case AudioDeviceInfo.TYPE_BUILTIN_EARPIECE:
+                        case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+                        case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+                            max = 48000;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            max = 0;
+        }
+        rateCached = max;
+        rateAt = System.currentTimeMillis();
+        return max;
+    }
+
     private static AudioDeviceInfo resolveActiveOutputDevice(AudioManager am, AudioTrack liveTrack) {
         if (liveTrack != null) {
             try {

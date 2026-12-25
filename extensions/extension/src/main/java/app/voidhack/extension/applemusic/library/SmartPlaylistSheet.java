@@ -74,6 +74,7 @@ final class SmartPlaylistSheet {
         card.addView(handle, p);
         scroll.addView(card, new FrameLayout.LayoutParams(-1, -2));
         dialog.setContentView(scroll);
+        app.voidhack.extension.applemusic.predictiveback.PredictiveBack.attachSheet(dialog, card, dialog::cancel);
         Window w = dialog.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         w.setGravity(Gravity.BOTTOM);
