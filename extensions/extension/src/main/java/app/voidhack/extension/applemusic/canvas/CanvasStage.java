@@ -15,7 +15,7 @@ import android.view.accessibility.AccessibilityManager;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Canvas tràn màn hình nằm dưới điều khiển, cộng với việc tự ẩn điều khiển sau 5 giây. */
+/** Displays Canvas behind the controls and hides them after five seconds of inactivity. */
 final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable {
     private static final long IDLE_MS = 5000;
 
@@ -39,7 +39,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
     private float coverAlpha = 1f;
     private boolean hidden, scheduled, swallow, released;
 
-    // Giao diện tablet hoặc ngang: Canvas chỉ nằm trong khung ảnh bìa.
+    // Keep Canvas inside the artwork frame on tablets and in landscape.
     private final boolean boxed;
 
     static boolean isWide(Activity a) {
@@ -56,14 +56,14 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         video = new CanvasView(activity, url);
         blur = new BlurShade(activity, video);
         shade = blur;
-        // Cùng lớp mà Immersive Player đặt ảnh nền: ngay dưới motion_switcher.
+        // Use the Immersive Player background layer, just below motion_switcher.
         int index = Math.max(root.indexOfChild(find("motion_switcher")), 0);
         layer = new FrameLayout(activity);
         layer.addView(video, new FrameLayout.LayoutParams(-1, -1));
         layer.addView(shade, new FrameLayout.LayoutParams(-1, -1));
         scrim = new View(activity);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            // Cách đều từ đỉnh tới đáy: trong suốt tới giữa màn hình, gần đen ở đáy (theo Spotify).
+            // Keep the top half clear and darken the bottom edge.
             new int[] {0, 0, 0, 0, 0, 0, 0x14000000, 0x40000000, 0x8C000000, 0xC7000000, 0xEB000000}));
         scrim.setAlpha(0f);
         layer.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
@@ -91,15 +91,15 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
 
     @Override public boolean onPreDraw() {
         if (released) return true;
-        // Không gỡ video khi thu nhỏ: chỉ mờ dần theo vị trí kéo, để mở lại là thấy ngay.
+        // Fade as the player collapses. Keep the video available for reopening.
         int[] at = new int[2];
         root.getLocationOnScreen(at);
         float down = at[1] / (float) Math.max(root.getHeight(), 1);
         View artwork = find("artwork_container");
         boolean expanded = down < 0.02f;
-        // Mở lời bài hát hay danh sách phát thì ảnh bìa lớn biến mất.
-        // Đang thu nhỏ hay kéo lên mà tab lời/danh sách phát vẫn đang bật thì Canvas không được hiện,
-        // nếu không nó sẽ lóe lên rồi tắt ngay khi tab lộ ra.
+        // Lyrics and the queue replace the large artwork.
+        // Check the selected tab during drags as well as when fully expanded
+        // to prevent a flash of Canvas as the tab comes into view.
         boolean eligible = shrinking
             || (!expanded ? !sideTabOpen() : artwork != null && artwork.isShown());
         float position = Math.max(0f, Math.min(1f, 1f - down / 0.35f));
@@ -108,7 +108,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         long now = SystemClock.uptimeMillis();
         float step = Math.min(now - lastFrame, 32) / FADE_MS;
         lastFrame = now;
-        // Canvas của bài mới trượt vào ngay khi có khung hình đầu tiên.
+        // Slide in the new Canvas when the first frame is available.
         if (video.playing && PlayerGestures.enterFrom != 0) {
             if (now - PlayerGestures.enterAt < 3000 && fade == 0f) {
                 layer.setTranslationX(PlayerGestures.enterFrom * root.getWidth());
@@ -121,14 +121,14 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         if (closing && (artworkGone || now > closeDeadline)) closing = false;
         float target = eligible && video.playing && !closing ? 1f : 0f;
         if (fade != target) {
-            // Đang đóng lại sau khi thu nhỏ thì tắt nhanh gấp ba lần.
+            // Fade out three times faster after shrinking.
             float change = closing ? step * 3f : step;
             fade = target > fade ? Math.min(target, fade + change) : Math.max(target, fade - change);
             root.postInvalidateOnAnimation();
         }
         float eased = fade * fade * (3f - 2f * fade);
-        // Đang kéo thu nhỏ hoặc chuyển cảnh: đứng yên lớp mờ (đỡ đọc lại khung hình từ GPU)
-        // và đưa lớp video lên bộ nhớ đệm GPU để chỉ đổi độ trong suốt, không vẽ lại.
+        // Freeze the blur to avoid GPU readbacks during transitions.
+        // Cache the layer so opacity changes do not require a redraw.
         boolean moving = position < 1f || shrinking || closing;
         blur.setFrozen(moving);
         if (moving != layerHardware) {
@@ -136,7 +136,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
             layer.setLayerType(moving ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
         }
         boolean drawing = position > 0f && (eligible || fade > 0f);
-        // Giữ alpha rất nhỏ lúc đang tải để TextureView vẫn tạo được bề mặt.
+        // Keep a small nonzero alpha while TextureView creates its surface.
         layer.setAlpha(Math.max(0.01f, eased * position));
         layer.setVisibility(drawing ? View.VISIBLE : View.INVISIBLE);
         video.setPlaying(drawing);
@@ -148,19 +148,19 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
             if (hidden) show();
         }
         if (closing && fade == 0f && pendingAfter != null) {
-            // Canvas đã biến mất: chờ thêm một nhịp rồi mới mở tab lời.
+            // Wait briefly after the fade before opening lyrics.
             Runnable open = pendingAfter;
             pendingAfter = null;
             handler.postDelayed(open, 90);
         }
         if (restorePending && !shrinking && (fade == 0f || (eligible && now > restoreAfter))) restoreFull();
-        // Đang thu nhỏ thì Canvas là thứ duy nhất nhìn thấy; thu xong thì giữ ảnh bìa hiện cho tới khi app chuyển cảnh.
+        // Keep the cover visible between the shrink animation and the tab change.
         if (!shrinking && !restorePending) fadeCover(position > 0f ? eased : 0f);
         if (full && !boxed && video.playing && !scheduled && !hidden) restartTimer();
         return true;
     }
 
-    // Đặt video trùng khít ảnh bìa, cập nhật khi bố cục đổi.
+    // Match the artwork frame as the layout changes.
     private void fitArtwork(int[] rootAt) {
         View art = find("fullplayerSongImage");
         if (art == null || !art.isShown() || art.getWidth() == 0) art = find("artwork_container");
@@ -169,7 +169,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         art.getLocationOnScreen(at);
         FrameLayout.LayoutParams box = (FrameLayout.LayoutParams) video.getLayoutParams();
         int left = at[0] - rootAt[0], top = at[1] - rootAt[1];
-        // Lúc tạm dừng app phóng/thu ảnh bìa bằng scale; getWidth() không tính scale nên khung bị lệch.
+        // Pausing scales the artwork without changing its measured width.
         int width = Math.round(art.getWidth() * scaleOf(art, true));
         int height = Math.round(art.getHeight() * scaleOf(art, false));
         if (box.width == width && box.height == height
@@ -184,7 +184,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
 
     private final java.util.List<View> tabButtons = new java.util.ArrayList<>();
 
-    // Nút lời/danh sách phát ở trạng thái "được chọn" nghĩa là tab đó đang bật, kể cả khi player đang thu nhỏ.
+    // The lyrics and queue buttons retain their selection while the player is collapsed.
     private boolean sideTabOpen() {
         boolean stale = tabButtons.isEmpty();
         for (View v : tabButtons) if (!v.isAttachedToWindow()) stale = true;
@@ -212,14 +212,15 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         return scale;
     }
 
-    // ---- Thu nhỏ Canvas vào ảnh bìa trước khi mở tab lời ----
+    // Shrink Canvas into the cover before opening lyrics.
     private boolean shrinking, restorePending, closing;
+    private android.animation.ValueAnimator shrinkAnimator;
     private Runnable pendingAfter;
     private long closeDeadline;
     private long restoreAfter;
     private float corner;
 
-    /** Canvas đang tràn màn hình và trình phát đã ẩn: cho vuốt chuyển bài toàn màn hình. */
+    /** Allow full-screen swipes while the controls are hidden. */
     boolean isHiddenPlaying() {
         return !released && hidden && !boxed && full && video.playing;
     }
@@ -231,16 +232,16 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
 
     private final android.graphics.Rect frame = new android.graphics.Rect();
 
-    // Làm mờ ảnh bìa hiện dần đúng lúc Canvas tắt đi.
+    // Reveal the cover as Canvas fades out.
     private void crossfadeCover() {
         View c = cover;
         if (c != null) c.animate().alpha(coverAlpha).setDuration(150);
     }
 
     /**
-     * Canvas thu nhỏ về đúng khung ảnh bìa rồi tắt, sau đó mới chạy `after` (mở tab lời).
-     * Lớp video được scale riêng hai chiều cho trùng khung đích, còn hình bên trong được cắt giữa lại
-     * ở từng khung hình nên không méo. Không đổi kích thước nên giao diện không phải đo lại.
+     * Shrink Canvas into the artwork, then open lyrics after the fade.
+     * Scale each axis independently to reach the target frame.
+     * Recalculate the center crop each frame to avoid distortion or a layout pass.
      */
     void shrinkThen(Runnable after) {
         View art = find("fullplayerSongImage");
@@ -252,7 +253,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         restorePending = true;
         restoreAfter = SystemClock.uptimeMillis() + 1500;
         if (boxed) {
-            // Ngang/tablet: Canvas đã nằm trong khung ảnh bìa, chỉ cần chuyển sang ảnh bìa rồi mới mở lời.
+            // In wide layouts the video already fits the artwork frame.
             beginClosing(after);
             return;
         }
@@ -271,7 +272,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         frame.set(0, 0, Math.round(fromW), Math.round(fromH));
         video.setPivotX(fromW / 2f);
         video.setPivotY(fromH / 2f);
-        // Bo góc ở lớp ngoài (không bị scale) để góc luôn tròn đều.
+        // Round the unscaled outer layer to keep corners circular.
         layer.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override public void getOutline(View view, android.graphics.Outline outline) {
                 outline.setRoundRect(frame, corner);
@@ -281,12 +282,13 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         scrim.animate().cancel();
 
         android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        shrinkAnimator = animator;
         animator.setDuration(360);
         animator.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
         animator.addUpdateListener(a -> {
             float t = (float) a.getAnimatedValue();
             float sx = 1f + (toW / fromW - 1f) * t, sy = 1f + (toH / fromH - 1f) * t;
-            // Khung nhìn thấy đi thẳng từ toàn màn hình tới đúng bốn cạnh của ảnh bìa.
+            // Interpolate all four edges from the screen to the cover.
             frame.set(Math.round(toL * t), Math.round(toT * t),
                 Math.round(fromW + (toL + toW - fromW) * t), Math.round(fromH + (toT + toH - fromH) * t));
             corner = toCorner * t;
@@ -301,16 +303,17 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         });
         animator.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator animation) {
+                shrinkAnimator = null;
                 shrinking = false;
-                // Stage đã bị gỡ giữa chừng thì không còn onPreDraw để mở tab, nên mở ngay.
+                // A released stage no longer receives pre-draw callbacks.
                 if (released) after.run(); else beginClosing(after);
             }
         });
         animator.start();
     }
 
-    // Ảnh bìa hiện lại đúng chỗ Canvas vừa thu vào. Canvas tắt hẳn trước, rồi tab lời mới được mở
-    // (xem onPreDraw) để hai cảnh không chồng lên nhau.
+    // Reveal the cover where the video ended.
+    // Wait for the fade in onPreDraw before opening lyrics.
     private void beginClosing(Runnable after) {
         crossfadeCover();
         closing = true;
@@ -337,7 +340,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         return hidden;
     }
 
-    /** Canvas đang thực sự hiện trên màn hình. */
+    /** Whether Canvas is currently visible. */
     boolean showing() {
         return !released && layer.getVisibility() == View.VISIBLE && fade > 0.5f;
     }
@@ -355,7 +358,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         layer.animate().translationX(to).setDuration(100);
     }
 
-    // Ảnh bìa mờ đi đúng bằng mức Canvas hiện lên.
+    // Fade out the cover as Canvas appears.
     private void fadeCover(float amount) {
         View found = find("fullplayerSongImage");
         if (found != cover) restoreCover();
@@ -371,10 +374,10 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         found.setAlpha(coverSet);
     }
 
-    // Cú chạm đầu được giữ lại khi điều khiển đang ẩn, chờ xem là chạm hay kéo xuống.
+    // Hold the initial touch until we can distinguish a tap from a drag.
     private MotionEvent held, replay;
 
-    /** Cú chạm đầu cần gửi lại cho app (người gọi phải recycle), hoặc null. */
+    /** Returns the initial touch for replay. The caller must recycle it. */
     MotionEvent takeHeld() {
         MotionEvent event = replay;
         replay = null;
@@ -386,14 +389,14 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         held = null;
     }
 
-    // Trả về true để nuốt trọn thao tác đầu tiên khi điều khiển đang ẩn.
+    // Consume the initial gesture while the controls are hidden.
     boolean touched(MotionEvent event) {
         if (released) return false;
         if (held != null) {
             int kind = event.getActionMasked();
             float dx = Math.abs(event.getRawX() - downX), dy = event.getRawY() - downY;
             if (kind == MotionEvent.ACTION_MOVE && dy > slop() && dy > dx) {
-                // Kéo xuống: thôi nuốt, để app thu trình phát về mini player.
+                // Return downward drags to the app so it can collapse the player.
                 replay = held;
                 held = null;
                 swallow = false;
@@ -419,7 +422,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         }
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            // Chạm vào dòng lời thì mở tab lời ngay, không chỉ gọi điều khiển lên.
+            // Tapping a lyric opens lyrics directly.
             swallow = hidden && !TitleBlock.onLyric(downX, downY);
             if (swallow) {
                 held = MotionEvent.obtain(event);
@@ -457,7 +460,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         hide();
     }
 
-    // Vùng nhìn thấy video: dưới thanh kéo, trên tên bài.
+    // The video region lies between the drag handle and the song title.
     private boolean onVideo(float y) {
         View title = find("title");
         float bottom = root.getHeight() * 0.6f;
@@ -488,6 +491,7 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         }
         fade(find("player_action_buttons"));
         fade(shade);
+        scrim.animate().cancel();
         scrim.animate().alpha(1f).setDuration(380);
     }
 
@@ -496,38 +500,62 @@ final class CanvasStage implements ViewTreeObserver.OnPreDrawListener, Runnable 
         return false;
     }
 
-    // Giữ lại tên bài và nghệ sĩ.
+    // Keep the song title and artist visible.
     private void fade(View view) {
-        if (view == null || faded.containsKey(view) || view == find("title") || view == find("subtitle")) return;
-        faded.put(view, view.getAlpha());
+        if (view == null || view == find("title") || view == find("subtitle")) return;
+        view.animate().cancel();
+        // A new hide can interrupt restoration. Keep the alpha from before the first hide.
+        if (!faded.containsKey(view)) faded.put(view, view.getAlpha());
         view.animate().alpha(0f).setDuration(380);
     }
 
     private void show() {
         hidden = false;
         root.invalidate();
+        scrim.animate().cancel();
         scrim.animate().alpha(0f).setDuration(220);
-        for (Map.Entry<View, Float> e : faded.entrySet()) e.getKey().animate().alpha(e.getValue()).setDuration(220);
-        faded.clear();
+        for (Map.Entry<View, Float> entry : faded.entrySet()) {
+            View view = entry.getKey();
+            view.animate().cancel();
+            view.animate().alpha(entry.getValue()).setDuration(220).withEndAction(() -> {
+                if (!hidden) faded.remove(view);
+            });
+        }
     }
 
     private void restoreCover() {
-        if (cover != null) cover.setAlpha(coverAlpha);
+        if (cover != null) {
+            cover.animate().cancel();
+            cover.setAlpha(coverAlpha);
+        }
         cover = null;
     }
 
     void release() {
+        if (released) return;
         released = true;
         dropHeld();
+        if (replay != null) replay.recycle();
+        replay = null;
+        if (shrinkAnimator != null) shrinkAnimator.cancel();
         if (pendingAfter != null) {
             Runnable open = pendingAfter;
             pendingAfter = null;
             open.run();
         }
+        // Cancel only the idle timer. A queued lyrics tap belongs to the activity.
         handler.removeCallbacks(this);
-        show();
+        layer.animate().cancel();
+        scrim.animate().cancel();
+        // Restore synchronously before another stage can capture these same views.
+        for (Map.Entry<View, Float> entry : faded.entrySet()) {
+            entry.getKey().animate().cancel();
+            entry.getKey().setAlpha(entry.getValue());
+        }
+        faded.clear();
         restoreCover();
-        root.getViewTreeObserver().removeOnPreDrawListener(this);
+        ViewTreeObserver observer = root.getViewTreeObserver();
+        if (observer.isAlive()) observer.removeOnPreDrawListener(this);
         if (PlayerGestures.stage == this) PlayerGestures.stage = null;
         root.removeView(layer);
     }

@@ -18,13 +18,15 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.TextView;
 import app.voidhack.extension.applemusic.canvas.CanvasController;
+import app.voidhack.extension.applemusic.glass.LiquidGlass;
 import app.voidhack.extension.applemusic.library.AppleLyricsSource;
+import app.voidhack.extension.applemusic.library.LibraryStrings;
 import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Dòng tempo và tông ngay dưới nhãn Lossless ở màn hình Now Playing. */
+/** Shows tempo and key below the Lossless badge in Now Playing. */
 public final class TempoKeyController
         implements Application.ActivityLifecycleCallbacks, Runnable, ViewTreeObserver.OnPreDrawListener {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -33,17 +35,20 @@ public final class TempoKeyController
     private static final long RETRY_MS = 30_000;
 
     private final LruCache<String, String> cache = new LruCache<>(200);
+    private final int[] at = new int[2], base = new int[2];
     private WeakReference<Activity> activity = new WeakReference<>(null);
     private WeakReference<TextView> label = new WeakReference<>(null);
+    private volatile Context appContext;
+    private volatile int generation;
     private String key = "", text = "";
     private long retryAt;
     private MediaMetadata metadata;
     private MediaController controller;
-    private String songTitle = "";
-    private boolean titleMatched;
     private View watched;
+    private View lastPage;
+    private int controlsWidth, controlsHeight;
     private float visibility = 1f;
-    /** Đáy nhãn Lossless so với đỉnh cụm điều khiển. */
+    /** Distance from the top of the controls to the bottom of the Lossless badge. */
     private float badgeDrop = -1f;
     private long lastFrame;
 
@@ -53,40 +58,31 @@ public final class TempoKeyController
 
     public static void setEnabled(Context context, boolean on) {
         preferences(context).edit().putBoolean("show_tempo_key", on).apply();
+        SELF.onMetadata(SELF.metadata);
     }
 
     private static android.content.SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("voidhack_appearance", Context.MODE_PRIVATE);
     }
 
-    public static String title() {
-        return localized("Show tempo and key", "Hiện tempo và tone", "テンポとキーを表示", "템포와 키 표시", "显示速度和调式", "顯示速度和調性");
+    public static String title(Context context) {
+        return LibraryStrings.isJapanese(context) ? "テンポとキーを表示" : "Show tempo and key";
     }
 
-    public static String summary() {
-        return localized("BPM and key below the Lossless badge", "Dòng BPM và tone dưới nhãn Lossless",
-                "Losslessバッジの下にBPMとキー", "Lossless 배지 아래에 BPM과 키", "在无损标识下方显示 BPM 和调式", "在無損標籤下方顯示 BPM 和調性");
-    }
-
-    private static String localized(String en, String vi, String ja, String ko, String hans, String hant) {
-        java.util.Locale locale = java.util.Locale.getDefault();
-        switch (locale.getLanguage()) {
-            case "vi": return vi;
-            case "ja": return ja;
-            case "ko": return ko;
-            case "zh":
-                return "Hant".equals(locale.getScript()) || "TW".equals(locale.getCountry())
-                        || "HK".equals(locale.getCountry()) ? hant : hans;
-            default: return en;
-        }
+    public static String summary(Context context) {
+        return LibraryStrings.isJapanese(context)
+                ? "ロスレスバッジの下にBPMとキーを表示します"
+                : "Show BPM and musical key below the Lossless badge.";
     }
 
     public static void init(Application app) {
+        SELF.appContext = app;
         app.registerActivityLifecycleCallbacks(SELF);
     }
 
-    /** Gọi ngay sau khi app tạo MediaSession. */
+    /** Called immediately after the app creates its MediaSession. */
     public static void observe(Context context, MediaSession session) {
+        SELF.appContext = context.getApplicationContext();
         MediaController controller = session.getController();
         controller.registerCallback(new MediaController.Callback() {
             @Override public void onMetadataChanged(MediaMetadata metadata) {
@@ -95,66 +91,77 @@ public final class TempoKeyController
             }
         }, MAIN);
         MAIN.post(() -> {
-            if (controller.getMetadata() == null) return;
+            MediaMetadata current = controller.getMetadata();
+            if (current == null) return;
             SELF.controller = controller;
-            SELF.onMetadata(controller.getMetadata());
+            SELF.onMetadata(current);
         });
     }
 
+    private void clearTrack() {
+        generation++;
+        key = text = "";
+        retryAt = 0;
+        hideLabel();
+    }
+
     private void onMetadata(MediaMetadata m) {
-        if (m == null) return;
         metadata = m;
+        if (m == null || appContext == null || !enabled(appContext)) {
+            clearTrack();
+            return;
+        }
         String title = m.getString(MediaMetadata.METADATA_KEY_TITLE);
         String artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST);
-        if (title == null || artist == null) return;
+        if (title == null || artist == null) {
+            clearTrack();
+            return;
+        }
         String mediaId = m.getString("com.apple.android.music.playback.metadata.METADATA_KEY_MEDIA_ID");
         long duration = m.getLong(MediaMetadata.METADATA_KEY_DURATION);
-        // Thời lượng đến sau thì tra lại, vì tìm bài trong thư viện cần thời lượng.
-        String next = mediaId + "\n" + title + "\n" + artist + "\n" + (duration > 0);
+        // Retry library searches when the duration arrives or changes.
+        String next = AppleLyricsSource.recordingKey(mediaId, title, artist, duration);
+        String cacheKey = AppleLyricsSource.isCatalogId(mediaId) ? mediaId : next;
         if (next.equals(key) && (retryAt == 0 || SystemClock.elapsedRealtime() < retryAt)) return;
+        int request = ++generation;
         key = next;
         retryAt = 0;
-        songTitle = title;
-        titleMatched = false;
-        String cached = cache.get(cacheKey(mediaId, title, artist));
+        String cached = cache.get(cacheKey);
         text = cached == null ? "" : cached;
         invalidate();
         if (cached != null) {
-            prefetchNeighbours();
+            prefetchNeighbours(request);
             return;
         }
         IO.execute(() -> {
+            if (!current(request)) return;
             try {
                 String found = TempoKeyText.format(
                         AppleLyricsSource.analysis(mediaId, title, artist, duration));
                 MAIN.post(() -> {
-                    if (!found.isEmpty()) cache.put(cacheKey(mediaId, title, artist), found);
-                    if (next.equals(key)) {
-                        text = found;
-                        invalidate();
-                        prefetchNeighbours();
-                    }
+                    if (!current(request)) return;
+                    if (!found.isEmpty()) cache.put(cacheKey, found);
+                    text = found;
+                    invalidate();
+                    prefetchNeighbours(request);
                 });
             } catch (Exception e) {
                 android.util.Log.w("TempoKey", "analysis lookup failed", e);
                 MAIN.post(() -> {
-                    if (next.equals(key)) retryAt = SystemClock.elapsedRealtime() + RETRY_MS;
+                    if (current(request)) retryAt = SystemClock.elapsedRealtime() + RETRY_MS;
                 });
             }
         });
     }
 
-    private static boolean isCatalogId(String mediaId) {
-        return mediaId != null && mediaId.matches("[1-9][0-9]{0,18}");
+    // Queued work and late results must not outlive a track change or a settings toggle.
+    private boolean current(int request) {
+        return request == generation && enabled(appContext);
     }
 
-    private static String cacheKey(String mediaId, String title, String artist) {
-        return isCatalogId(mediaId) ? mediaId : title + "\n" + artist;
-    }
-
-    // Tải trước bài trước và bài sau để khi vuốt là có chữ ngay.
-    private void prefetchNeighbours() {
-        if (controller == null) return;
+    // Prefetch adjacent songs so their labels are ready during a swipe.
+    private void prefetchNeighbours(int request) {
+        if (controller == null || !current(request)) return;
         List<MediaSession.QueueItem> queue = controller.getQueue();
         PlaybackState state = controller.getPlaybackState();
         if (queue == null || state == null) return;
@@ -164,8 +171,9 @@ public final class TempoKeyController
                 if (j < 0 || j >= queue.size()) continue;
                 MediaDescription song = queue.get(j).getDescription();
                 String mediaId = song.getMediaId();
-                if (!isCatalogId(mediaId) || cache.get(mediaId) != null) continue;
+                if (!AppleLyricsSource.isCatalogId(mediaId) || cache.get(mediaId) != null) continue;
                 IO.execute(() -> {
+                    if (!current(request)) return;
                     try {
                         String found = TempoKeyText.format(AppleLyricsSource.analysis(mediaId, "", "", 0));
                         if (!found.isEmpty()) cache.put(mediaId, found);
@@ -178,7 +186,7 @@ public final class TempoKeyController
         }
     }
 
-    // Màn hình Now Playing được tạo/huỷ liên tục nên kiểm tra định kỳ.
+    // Now Playing can be recreated at any time.
     @Override public void run() {
         Activity a = activity.get();
         if (a == null) return;
@@ -193,7 +201,7 @@ public final class TempoKeyController
         MAIN.postDelayed(this, 300);
     }
 
-    // Chạy ngay trước mỗi khung hình nên chữ đi đúng theo tiêu đề khi vuốt hoặc kéo trình phát.
+    // Keep the label aligned with the title as the player moves.
     @Override public boolean onPreDraw() {
         Activity a = activity.get();
         if (a != null) draw(a);
@@ -203,23 +211,39 @@ public final class TempoKeyController
     private void unwatch() {
         if (watched != null) watched.getViewTreeObserver().removeOnPreDrawListener(this);
         watched = null;
+        lastPage = null;
     }
 
     private void invalidate() {
         if (watched != null) watched.invalidate();
     }
 
-    private void draw(Activity a) {
-        // Không dựa vào ảnh bìa hay tên bài: ở tab lời và danh sách phát chúng không còn hiện.
-        View found = find(a, a.getWindow().getDecorView(), "player_root");
-        ViewGroup root = found instanceof ViewGroup ? (ViewGroup) found : null;
-        View controls = root == null ? null : find(a, root, "player_controls");
+    private void hideLabel() {
         TextView view = label.get();
+        if (view != null) view.setVisibility(View.INVISIBLE);
+    }
 
-        if (!enabled(a) || controls == null || !controls.isShown() || text.isEmpty()) {
-            if (view != null) view.setVisibility(View.INVISIBLE);
+    private void draw(Activity a) {
+        if (text.isEmpty() || !enabled(a)
+                || !(find(a, a.getWindow().getDecorView(), "player_root") instanceof ViewGroup root)) {
+            hideLabel();
             return;
         }
+        // Hidden tabs remain in the host and share the same control IDs.
+        View host = find(a, root, "player_fragments_host");
+        View page = host == null ? root : LiquidGlass.currentPlayerPage(host);
+        View controls = page == null ? null : find(a, page, "player_controls");
+        if (controls == null || !controls.isShown()) {
+            hideLabel();
+            return;
+        }
+        if (lastPage != page || controlsWidth != controls.getWidth() || controlsHeight != controls.getHeight()) {
+            lastPage = page;
+            controlsWidth = controls.getWidth();
+            controlsHeight = controls.getHeight();
+            badgeDrop = -1f;
+        }
+        TextView view = label.get();
         float d = a.getResources().getDisplayMetrics().density;
         if (view == null || view.getParent() != root) {
             if (view != null && view.getParent() != null) ((ViewGroup) view.getParent()).removeView(view);
@@ -230,16 +254,22 @@ public final class TempoKeyController
             view.setSingleLine(true);
             view.setIncludeFontPadding(false);
             view.setVisibility(View.INVISIBLE);
-            // Luôn vẽ trên trang lời và danh sách phát được thêm vào sau.
+            // Draw above the lyrics and queue tabs, even if they were added later.
             view.setTranslationZ(100 * d);
             root.addView(view, new ViewGroup.LayoutParams(-2, -2));
             label = new WeakReference<>(view);
         }
-        View container = find(a, root, "player_container");
-        matchFont(view, textIn(container == null ? null : find(a, container, "subtitle")));
+        TextView subtitle = textIn(find(a, page, "subtitle"));
+        matchFont(view, subtitle != null ? subtitle : textIn(find(a, page, "mini_player_subtitle")));
         if (!text.contentEquals(view.getText())) view.setText(text);
+        if (view.getHeight() == 0) {
+            view.setVisibility(View.INVISIBLE);
+            view.requestLayout();
+            root.postInvalidateOnAnimation();
+            return;
+        }
 
-        // Player ẩn khi đang chạy Canvas thì chữ mờ dần rồi tắt.
+        // Fade the label when Canvas hides the controls.
         float target = CanvasController.isPlayerHidden() ? 0f : 1f;
         long now = SystemClock.uptimeMillis();
         float step = Math.min(now - lastFrame, 32) / 150f;
@@ -249,27 +279,19 @@ public final class TempoKeyController
                     : Math.max(target, visibility - step);
             root.postInvalidateOnAnimation();
         }
-        // Nằm ngay dưới nhãn Lossless; bài không có nhãn thì giữ đúng chỗ đó.
-        // Nhãn trên trình phát là audio_badge_with_text/no_text (audio_badge_container thuộc trang album).
-        View badge = find(a, root, "audio_badge_with_text");
-        if (badge == null || !badge.isShown()) badge = find(a, root, "audio_badge_no_text");
-        boolean badged = badge != null && badge.isShown() && badge.getHeight() > 0;
-        View anchor = badged ? badge : controls;
-        // Mờ đúng theo cụm điều khiển: Canvas ẩn player thì dòng này ẩn cùng.
-        float alpha = visibility;
-        for (Object v = anchor; v instanceof View && v != root; v = ((View) v).getParent())
-            alpha *= ((View) v).getAlpha();
+        View badge = findBadge(a, controls, root);
+        View anchor = badge != null ? badge : controls;
+        float alpha = visibility * effectiveAlpha(anchor, root);
         view.setAlpha(alpha);
-        view.setVisibility(alpha > 0.01f && view.getHeight() > 0 ? View.VISIBLE : View.INVISIBLE);
-        if (view.getHeight() == 0) root.postInvalidateOnAnimation();
+        view.setVisibility(alpha > 0.01f ? View.VISIBLE : View.INVISIBLE);
 
-        int[] at = new int[2], base = new int[2];
+        // Reuse the badge position only within the same page and layout.
         root.getLocationOnScreen(base);
         controls.getLocationOnScreen(at);
         int controlsTop = at[1] - base[1];
         float centerX = at[0] - base[0] + controls.getWidth() / 2f;
         float top = controlsTop + (badgeDrop >= 0 ? badgeDrop : 44 * d);
-        if (badged) {
+        if (badge != null) {
             badge.getLocationOnScreen(at);
             badgeDrop = at[1] + badge.getHeight() - base[1] - controlsTop;
             centerX = at[0] - base[0] + badge.getWidth() / 2f;
@@ -279,7 +301,27 @@ public final class TempoKeyController
         view.setTranslationY(top + 3 * d - view.getTop());
     }
 
-    // Dùng cùng font với dòng tên nghệ sĩ (kể cả khi đã đổi bằng patch Custom font).
+    private static View findBadge(Activity a, View controls, View root) {
+        View badge = find(a, controls, "audio_badge_with_text");
+        if (activeBadge(badge, root)) return badge;
+        badge = find(a, controls, "audio_badge_no_text");
+        if (activeBadge(badge, root)) return badge;
+        badge = controls.findViewWithTag("voidhack_quality_action");
+        return activeBadge(badge, root) ? badge : null;
+    }
+
+    private static boolean activeBadge(View badge, View root) {
+        return badge != null && badge.isShown() && badge.getHeight() > 0 && effectiveAlpha(badge, root) > 0.01f;
+    }
+
+    private static float effectiveAlpha(View anchor, View root) {
+        float alpha = 1f;
+        for (Object v = anchor; v instanceof View view && view != root; v = view.getParent())
+            alpha *= view.getAlpha();
+        return alpha;
+    }
+
+    // Match the artist label, including any changes made by the Custom font patch.
     private static void matchFont(TextView view, TextView source) {
         if (source == null) return;
         if (view.getTypeface() != source.getTypeface()) view.setTypeface(source.getTypeface());
@@ -302,7 +344,7 @@ public final class TempoKeyController
         return null;
     }
 
-    // getIdentifier chậm nên nhớ lại kết quả.
+    // Cache expensive resource ID lookups.
     private static final java.util.Map<String, Integer> IDS = new java.util.HashMap<>();
 
     private static int id(Activity a, String name) {
@@ -324,10 +366,19 @@ public final class TempoKeyController
         MAIN.removeCallbacks(this);
         MAIN.post(this);
     }
-    @Override public void onActivityPaused(Activity a) { MAIN.removeCallbacks(this); unwatch(); }
+    @Override public void onActivityPaused(Activity a) {
+        if (activity.get() != a) return;
+        MAIN.removeCallbacks(this);
+        unwatch();
+    }
     @Override public void onActivityCreated(Activity a, Bundle b) {}
     @Override public void onActivityStarted(Activity a) {}
     @Override public void onActivityStopped(Activity a) {}
     @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
-    @Override public void onActivityDestroyed(Activity a) {}
+    @Override public void onActivityDestroyed(Activity a) {
+        if (activity.get() != a) return;
+        onActivityPaused(a);
+        activity.clear();
+        label.clear();
+    }
 }

@@ -41,7 +41,6 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
-import app.voidhack.extension.applemusic.appearance.AppleToggle;
 import android.widget.TextView;
 
 import app.voidhack.extension.applemusic.appearance.MaterialYouAccent;
@@ -223,12 +222,16 @@ final class UnavailableRepairPage {
         searchRow.addView(search, new LinearLayout.LayoutParams(0, dp(44), 1));
         header.addView(searchRow, new LinearLayout.LayoutParams(-1, -2));
 
-        AppleToggle unmatchedToggle = new AppleToggle(activity, accent, color("system_gray"));
+        Switch unmatchedToggle = new Switch(activity);
+        unmatchedToggle.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         unmatchedToggle.setText(label("hide_unmatched"));
         unmatchedToggle.setTextColor(primary);
         unmatchedToggle.setTextSize(15);
         unmatchedToggle.setTypeface(regular);
         unmatchedToggle.setChecked(hideUnmatched);
+        unmatchedToggle.setThumbTintList(new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{accent, color("system_gray")}));
         header.addView(unmatchedToggle, new LinearLayout.LayoutParams(-1, dp(46)));
 
         LinearLayout tools = new LinearLayout(activity);
@@ -337,12 +340,16 @@ final class UnavailableRepairPage {
         optionBox.setOrientation(LinearLayout.VERTICAL);
         optionBox.setBackground(round(fill, 12));
         optionBox.setPadding(dp(14), dp(10), dp(14), dp(12));
-        AppleToggle removeSwitch = new AppleToggle(activity, accent, color("system_gray"));
+        Switch removeSwitch = new Switch(activity);
+        removeSwitch.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         removeSwitch.setText(label("remove_originals_title"));
         removeSwitch.setTextColor(primary);
         removeSwitch.setTextSize(15);
         removeSwitch.setTypeface(semibold);
         removeSwitch.setChecked(removeOriginals);
+        removeSwitch.setThumbTintList(new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{accent, color("system_gray")}));
         removeSwitch.setOnCheckedChangeListener((button, checked) -> removeOriginalsChanged.accept(checked));
         optionBox.addView(removeSwitch, new LinearLayout.LayoutParams(-1, -2));
 

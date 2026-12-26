@@ -1,5 +1,7 @@
 package app.voidhack.extension.applemusic.canvas;
 
+import android.content.Context;
+import app.voidhack.extension.applemusic.library.AppleLyricsSource;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -11,20 +13,20 @@ final class SpotifyCanvasClient {
     static volatile String clientToken;
     private static volatile long blockedUntil;
 
-    /** Trả về URL mp4, hoặc null nếu không khớp bài hay bài không có Canvas. */
-    static String find(String token, String title, String artist, long durationMs) throws IOException, org.json.JSONException {
-        if (System.currentTimeMillis() < blockedUntil)
-            throw new IOException("Spotify rate limit, retry in " + (blockedUntil - System.currentTimeMillis()) / 1000 + " s");
+    /** Returns the MP4 URL or null if no matching track or Canvas exists. */
+    static String find(Context context, String token, String title, String artist, long durationMs) throws IOException, org.json.JSONException {
+        long remaining = blockedUntil - System.currentTimeMillis();
+        if (remaining > 0) throw new CanvasFailure("rate_limit", 429, (remaining + 999) / 1000);
         JSONObject vars = new JSONObject().put("searchTerm", title + " " + artist).put("offset", 0)
             .put("limit", 10).put("numberOfTopResults", 5)
             .put("includeAudiobooks", false).put("includePreReleases", false);
         JSONObject query = new JSONObject().put("operationName", "searchTracks").put("variables", vars)
             .put("extensions", new JSONObject().put("persistedQuery", new JSONObject().put("version", 1)
                 .put("sha256Hash", "bc1ca2fcd0ba1013a0fc88e6cc4f190af501851e3dafd3e1ef85840297694428")));
-        byte[] res = http("https://api-partner.spotify.com/pathfinder/v1/query", token,
+        byte[] res = http(context, "https://api-partner.spotify.com/pathfinder/v1/query", token,
             query.toString().getBytes(StandardCharsets.UTF_8), "application/json");
         JSONObject root = new JSONObject(new String(res, StandardCharsets.UTF_8));
-        if (!root.has("data")) throw new IOException("search: " + root.optString("errors", "no data"));
+        if (!root.has("data")) throw new CanvasFailure("search_failed");
         JSONArray items = root.getJSONObject("data").getJSONObject("searchV2")
             .getJSONObject("tracksV2").getJSONArray("items");
         for (int i = 0; i < items.length(); i++) {
@@ -32,24 +34,24 @@ final class SpotifyCanvasClient {
             String name = t.getJSONObject("artists").getJSONArray("items")
                 .getJSONObject(0).getJSONObject("profile").getString("name");
             JSONObject length = t.optJSONObject("duration");
-            boolean sameArtist = artist.toLowerCase().contains(name.toLowerCase());
-            boolean sameLength = durationMs <= 0 || length == null
-                || Math.abs(length.optLong("totalMilliseconds") - durationMs) < 4000;
-            // Không biết thời lượng (tải trước bài kế) thì bắt buộc trùng tên.
-            if (durationMs <= 0 && !title.equalsIgnoreCase(t.optString("name"))) continue;
-            if (sameArtist && sameLength) return canvas(token, "spotify:track:" + t.getString("id"));
+            boolean sameArtist = AppleLyricsSource.sameArtist(artist, name);
+            boolean sameLength = durationMs <= 0 || (length != null && length.optLong("totalMilliseconds") > 0
+                && Math.abs(length.optLong("totalMilliseconds") - durationMs) < 4000);
+            // Require a matching title even when the queue omits the duration.
+            if (!AppleLyricsSource.sameTitle(title, t.optString("name"))) continue;
+            if (sameArtist && sameLength) return canvas(context, token, "spotify:track:" + t.getString("id"));
         }
         return null;
     }
 
-    private static String canvas(String token, String uri) throws IOException {
+    private static String canvas(Context context, String token, String uri) throws IOException {
         byte[] u = uri.getBytes(StandardCharsets.UTF_8);
         // protobuf: request { entities(1) { entity_uri(1) } }
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         body.write(0x0A); body.write(u.length + 2);
         body.write(0x0A); body.write(u.length);
         body.write(u);
-        byte[] res = http("https://spclient.wg.spotify.com/canvaz-cache/v0/canvases", token, body.toByteArray(), "application/x-protobuf");
+        byte[] res = http(context, "https://spclient.wg.spotify.com/canvaz-cache/v0/canvases", token, body.toByteArray(), "application/x-protobuf");
         // response { canvases(1) { url(2) } }
         for (byte[] c : fields(res, 1))
             for (byte[] v : fields(c, 2)) {
@@ -88,7 +90,7 @@ final class SpotifyCanvasClient {
         return r;
     }
 
-    private static byte[] http(String url, String token, byte[] body, String contentType) throws IOException {
+    private static byte[] http(Context context, String url, String token, byte[] body, String contentType) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(8000);
         c.setReadTimeout(8000);
@@ -103,18 +105,21 @@ final class SpotifyCanvasClient {
             c.setRequestProperty("Accept", "application/protobuf");
             c.setRequestProperty("User-Agent", "Spotify/9.0.34.593 iOS/18.4 (iPhone15,3)");
         }
-        if (body != null) {
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type", contentType);
-            try (OutputStream o = c.getOutputStream()) { o.write(body); }
-        }
         try {
+            if (!SpotifyToken.isCurrent(token)) throw new CanvasFailure("session_ended");
+            if (!CanvasSettings.networkAllowed(context)) throw new CanvasFailure("network");
+            if (body != null) {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", contentType);
+                try (OutputStream o = c.getOutputStream()) { o.write(body); }
+            }
             int code = c.getResponseCode();
             if (code == 429) {
                 long wait = Math.max(c.getHeaderFieldInt("Retry-After", 60), 30);
                 blockedUntil = System.currentTimeMillis() + wait * 1000;
+                throw new CanvasFailure("rate_limit", code, wait);
             }
-            if (code != 200) throw new IOException((search ? "search" : "canvas") + " HTTP " + code);
+            if (code != 200) throw new CanvasFailure(search ? "search_http" : "canvas_http", code);
             try (InputStream in = c.getInputStream()) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buf = new byte[8192];

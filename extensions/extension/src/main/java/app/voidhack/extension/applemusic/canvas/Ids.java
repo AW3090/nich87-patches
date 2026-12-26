@@ -4,7 +4,7 @@ import android.content.Context;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Tra id tài nguyên theo tên có nhớ lại: getIdentifier rất chậm nếu gọi mỗi khung hình. */
+/** Caches resource IDs to avoid looking them up on every frame. */
 final class Ids {
     private static final Map<String, Integer> CACHE = new HashMap<>();
 
@@ -14,7 +14,7 @@ final class Ids {
         Integer id = CACHE.get(name);
         if (id == null) {
             id = context.getResources().getIdentifier(name, "id", context.getPackageName());
-            // Chưa tìm thấy thì không nhớ, vì layout khác có thể có id này sau.
+            // Retry missing IDs because a later layout may supply them.
             if (id != 0) CACHE.put(name, id);
         }
         return id;

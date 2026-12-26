@@ -199,7 +199,7 @@ private fun BytecodePatchContext.selectBinauralTracks() {
             :skip_report
             if-eqz v0, :native
             if-eqz p4, :stream
-            invoke-static {}, Lapp/voidhack/extension/applemusic/quality/PlaybackQualitySwitch;->mode()I
+            invoke-static {}, Lapp/voidhack/extension/applemusic/quality/PlaybackQualitySwitch;->qualityMode()I
             move-result v1
             const/4 v2, 3
             if-ne v1, v2, :native

@@ -4,11 +4,11 @@ import java.util.Arrays;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Đổi phân tích của Apple thành dòng chữ, ví dụ "128 BPM · A♭ minor". */
+/** Formats Apple audio analysis as a label such as "128 BPM · A♭ minor". */
 final class TempoKeyText {
     private TempoKeyText() {}
 
-    /** Chuỗi rỗng khi không có cả tempo lẫn tông. */
+    /** Returns an empty string if both tempo and key are missing. */
     static String format(JSONObject analysis) {
         if (analysis == null) return "";
         int bpm = tempo(analysis);
@@ -18,7 +18,7 @@ final class TempoKeyText {
         return key.isEmpty() ? tempo : tempo + " · " + key;
     }
 
-    // Một số bài Apple không cho bpm; khi đó tính từ khoảng cách trung vị giữa các nhịp.
+    // If Apple omits BPM, estimate it from the median interval between beats.
     private static int tempo(JSONObject analysis) {
         JSONObject bpm = analysis.optJSONObject("bpm");
         double main = bpm == null ? 0 : bpm.optDouble("main", 0);

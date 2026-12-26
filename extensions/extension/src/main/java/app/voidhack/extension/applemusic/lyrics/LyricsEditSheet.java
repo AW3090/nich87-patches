@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -54,15 +55,16 @@ final class LyricsEditSheet {
 
         Window window = dialog.getWindow();
         if (window == null) return;
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         int rounded = LrclibStrings.id(context, "drawable", "rounded_top_background_system_dialog");
         if (rounded != 0) {
-            window.setBackgroundDrawableResource(rounded);
+            root.setBackgroundResource(rounded);
         } else {
             GradientDrawable background = new GradientDrawable();
             background.setColor(color("background_color_layer1", dark ? 0xFF1C1C1E : 0xFFFFFFFF));
             float radius = dp(20);
             background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
-            window.setBackgroundDrawable(background);
+            root.setBackground(background);
         }
         int animations = LrclibStrings.id(context, "style", "AppTheme.DialogFlowDialog.WindowAnimations");
         if (animations != 0) window.setWindowAnimations(animations);

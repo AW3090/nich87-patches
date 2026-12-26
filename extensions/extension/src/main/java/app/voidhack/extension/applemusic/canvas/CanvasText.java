@@ -1,77 +1,155 @@
 package app.voidhack.extension.applemusic.canvas;
 
 import android.content.Context;
+
+import app.voidhack.extension.applemusic.library.LibraryStrings;
+
+import java.net.SocketTimeoutException;
 import java.util.Locale;
 
-/** Chữ của Canvas theo ngôn ngữ app đang dùng; ngôn ngữ khác dùng tiếng Anh. */
 final class CanvasText {
+    private CanvasText() {}
+
     static String get(Context context, String key) {
-        Locale locale = context.getResources().getConfiguration().getLocales().get(0);
-        int i;
-        switch (locale.getLanguage()) {
-            case "vi": i = 0; break;
-            case "ja": i = 2; break;
-            case "ko": i = 3; break;
-            case "zh":
-                boolean traditional = "Hant".equals(locale.getScript()) || "TW".equals(locale.getCountry())
-                    || "HK".equals(locale.getCountry());
-                i = traditional ? 5 : 4;
-                break;
-            default: i = 1;
-        }
-        return row(key)[i];
+        boolean ja = LibraryStrings.isJapanese(context);
+        return switch (key) {
+            case "enable" -> ja ? "Canvasを有効にする" : "Enable Canvas";
+            case "enable_d" -> ja
+                    ? "「再生中」画面でSpotifyの短い動画を繰り返し再生します。Apple Musicのアニメーションアートワークがある場合は、そちらを優先します。"
+                    : "Show short loops from Spotify in Now Playing. Apple Music animated artwork takes priority.";
+            case "hide" -> ja ? "再生コントロールを自動的に隠す" : "Auto-hide controls";
+            case "hide_d" -> ja
+                    ? "5秒後に再生コントロールを隠します。画面をタップすると再び表示されます。"
+                    : "Hide the controls after 5 seconds. Tap to show them again.";
+            case "status" -> ja ? "ステータスバーを隠す" : "Hide status bar";
+            case "status_d" -> ja
+                    ? "Canvasの再生中はステータスバーを隠します。"
+                    : "Hide the status bar while Canvas is playing.";
+            case "need_login" -> ja
+                    ? "新しいCanvasを読み込むにはSpotifyにログインしてください。"
+                    : "Log in to Spotify to load new Canvases.";
+            case "saver" -> ja ? "バッテリーセーバー使用中は一時停止" : "Pause in Battery Saver";
+            case "saver_d" -> ja
+                    ? "バッテリーセーバーがオンの間は、Canvasのダウンロードと再生を一時停止します。"
+                    : "Pause Canvas downloads and playback while Battery Saver is on.";
+            case "wide" -> ja
+                    ? "タブレットや横向きの画面でもCanvasを表示"
+                    : "Show Canvas on tablets and in landscape";
+            case "wide_d" -> ja ? "アートワークの枠内でCanvasを再生します。" : "Play Canvas inside the artwork frame.";
+            case "seek" -> ja ? "画面の端を長押しして早送り・巻き戻し" : "Hold an edge to seek";
+            case "seek_d" -> ja
+                    ? "画面の左端を長押しすると巻き戻し、右端を長押しすると早送りします。"
+                    : "Hold the left edge to rewind or the right edge to fast-forward.";
+            case "delete_dl" -> ja
+                    ? "ダウンロード済みの曲のCanvasを削除"
+                    : "Delete Canvases for downloaded songs";
+            case "delete_dl_d" -> ja
+                    ? "手動でダウンロードを開始するまで、自動ダウンロードを一時停止します。"
+                    : "Automatic downloads will pause until you start a manual download.";
+            case "online" -> ja ? "ストリーミング再生した曲のCanvas" : "Canvases for streamed songs";
+            case "limit" -> ja ? "保存容量の上限：%s" : "Storage limit: %s";
+            case "used" -> ja ? "使用中の容量：%s" : "Space used: %s";
+            case "swipe" -> ja ? "スワイプで曲を切り替える" : "Swipe to change songs";
+            case "swipe_d" -> ja ? "アートワークを左右にスワイプします。" : "Swipe left or right on the artwork.";
+            case "wifi" -> ja ? "Wi-Fiのみ" : "Wi-Fi only";
+            case "wifi_d" -> ja
+                    ? "Canvasの再生とダウンロードにはWi-Fiのみを使用します。手動ダウンロードにも適用されます。"
+                    : "Use Wi-Fi for Canvas playback and downloads, including manual downloads.";
+            case "network" -> ja
+                    ? "Canvasをダウンロードするにはインターネットに接続してください。"
+                    : "Connect to the internet to download Canvases.";
+            case "wifi_required" -> ja
+                    ? "「Wi-Fiのみ」がオンです。従量制ではないWi-Fiに接続してください。"
+                    : "Wi-Fi only is on. Connect to an unmetered Wi-Fi network.";
+            case "toasts" -> ja ? "ステータスメッセージを表示" : "Show status messages";
+            case "toasts_d" -> ja
+                    ? "問題の原因を調べられるように、検索結果やエラーを表示します。"
+                    : "Show lookup results and errors for troubleshooting.";
+            case "playback" -> ja ? "再生" : "Playback";
+            case "account" -> ja ? "Spotifyアカウント" : "Spotify account";
+            case "login" -> ja ? "Spotifyにログイン" : "Log in to Spotify";
+            case "in" -> ja ? "ログイン済み" : "Logged in";
+            case "out" -> ja ? "未ログイン" : "Not logged in";
+            case "logout" -> ja ? "Spotifyからログアウト" : "Log out of Spotify";
+            case "login_done" -> ja ? "Spotifyにログインしました" : "Logged in to Spotify";
+            case "logout_done" -> ja ? "Spotifyからログアウトしました" : "Logged out of Spotify";
+            case "login_failed" -> ja
+                    ? "Spotifyにログインできませんでした。もう一度お試しください。"
+                    : "Could not log in to Spotify. Please try again.";
+            case "login_cancelled" -> ja ? "Spotifyへのログインをキャンセルしました" : "Spotify login cancelled";
+            case "login_timeout" -> ja
+                    ? "Spotifyへのログインがタイムアウトしました。もう一度お試しください。"
+                    : "Spotify login timed out. Please try again.";
+            case "found" -> ja ? "Canvasが見つかりました" : "Canvas found";
+            case "missing" -> ja ? "この曲のCanvasはありません" : "No Canvas for this song";
+            case "error" -> ja ? "Canvasを読み込めませんでした。" : "Could not load Canvas.";
+            case "timeout" -> ja
+                    ? "Canvasの読み込みがタイムアウトしました。もう一度お試しください。"
+                    : "Loading Canvas timed out. Please try again.";
+            case "session_ended" -> ja ? "Spotifyのセッションが終了しました。" : "Your Spotify session has ended.";
+            case "rate_limit" -> ja
+                    ? "Spotifyのリクエスト上限に達しました。%d秒後にもう一度お試しください。"
+                    : "Spotify request limit reached. Try again in %d s.";
+            case "search_failed" -> ja ? "Spotifyで曲を検索できませんでした。" : "Could not search Spotify.";
+            case "search_http" -> ja ? "Spotifyで曲を検索できませんでした（HTTP %d）。" : "Spotify search failed (HTTP %d).";
+            case "canvas_http" -> ja ? "Canvasを取得できませんでした（HTTP %d）。" : "Canvas lookup failed (HTTP %d).";
+            case "download_http" -> ja ? "Canvasをダウンロードできませんでした（HTTP %d）。" : "Canvas download failed (HTTP %d).";
+            case "save_failed" -> ja ? "Canvasを保存できませんでした。" : "Could not save Canvas.";
+            case "offline_header" -> ja ? "オフライン" : "Offline";
+            case "offline" -> ja ? "オフライン再生用に保存" : "Save for offline playback";
+            case "offline_d" -> ja
+                    ? "再生した曲やダウンロードした曲のCanvasを保存します。"
+                    : "Save Canvases for songs you play or download.";
+            case "sync" -> ja
+                    ? "ダウンロード済みの曲のCanvasを一括保存"
+                    : "Download Canvases for downloaded songs";
+            case "sync_d" -> ja
+                    ? "自動ダウンロードを再開し、ダウンロード済みの曲を確認します。"
+                    : "Resume automatic downloads and check your downloaded songs.";
+            case "syncing" -> ja ? "Canvasをダウンロード中…" : "Downloading Canvases…";
+            case "synced" -> ja ? "%2$d曲中%1$d曲を確認しました" : "Songs checked: %1$d/%2$d";
+            case "sync_failed" -> ja
+                    ? "オフライン再生用のCanvasをダウンロードできませんでした。"
+                    : "Could not download Canvases for offline playback.";
+            case "clear" -> ja ? "Canvasのキャッシュを削除" : "Clear cached Canvases";
+            case "cleared" -> ja ? "%sを削除しました" : "Deleted %s";
+            case "clear_failed" -> ja ? "Canvasを削除できませんでした。" : "Could not delete Canvases.";
+            case "lyric", "lyric_line" -> ja ? "曲に合わせて歌詞を表示" : "Show timed lyrics";
+            case "lyric_d", "lyric_line_sub" -> ja
+                    ? "アーティスト名の下に歌詞を表示します。Apple Musicに同期歌詞がない場合は、曲名、アーティスト名、曲の長さをLRCLIBに送信します。"
+                    : "Show lyrics below the artist. If Apple Music has no timed lyrics, send the song title, artist and duration to LRCLIB.";
+            case "lyrics_unavailable" -> ja ? "歌詞ボタンが見つかりません。" : "Could not find the lyrics button.";
+            case "lyrics_failed" -> ja ? "歌詞を開けませんでした。" : "Could not open lyrics.";
+            case "handle" -> ja ? "ドラッグハンドルを隠す" : "Hide the drag handle";
+            case "handle_d" -> ja
+                    ? "「再生中」画面の上部にあるハンドルを隠します。"
+                    : "Hide the handle at the top of Now Playing.";
+            default -> throw new IllegalArgumentException(key);
+        };
     }
 
-    private static String[] row(String key) {
-        switch (key) {
-            case "enable": return new String[] {"Bật Canvas", "Enable Canvas", "Canvasを有効にする", "Canvas 사용", "启用 Canvas", "啟用 Canvas"};
-            case "enable_d": return new String[] {"Hình ảnh động ngắn, lặp lại khi bài hát đang phát, được lấy bằng token Spotify. Nếu bài hát có cả Spotify Canvas và Animated Art của Apple, ứng dụng sẽ ưu tiên hiển thị Animated Art của Apple.", "Short, looping visuals shown while a song is playing, retrieved using your Spotify token. If the song has both Spotify Canvas and Apple Animated Art, the app will prioritize displaying the Apple Animated Art.", "Spotifyトークンで取得した短いループ映像を、曲の再生中に表示します。曲にSpotify CanvasとAppleのアニメーションアートの両方がある場合は、Appleのアニメーションアートが優先して表示されます。", "Spotify 토큰으로 가져온 짧은 반복 영상을 곡 재생 중에 표시합니다. 곡에 Spotify Canvas와 Apple 애니메이션 아트가 모두 있으면 앱은 Apple 애니메이션 아트를 우선 표시합니다.", "播放歌曲时显示通过 Spotify 令牌获取的循环短视频。如果歌曲同时有 Spotify Canvas 和 Apple 动态封面，应用将优先显示 Apple 动态封面。", "播放歌曲時顯示透過 Spotify 權杖取得的循環短片。如果歌曲同時有 Spotify Canvas 和 Apple 動態封面，App 會優先顯示 Apple 動態封面。"};
-            case "hide": return new String[] {"Tự ẩn điều khiển", "Auto-hide controls", "操作ボタンを自動で隠す", "컨트롤 자동 숨기기", "自动隐藏控制按钮", "自動隱藏控制按鈕"};
-            case "hide_d": return new String[] {"Ẩn sau 5 giây, chạm màn hình để hiện lại", "Hides after 5 seconds, tap to show again", "5秒後に隠し、タップで再表示", "5초 후 숨기며 탭하면 다시 표시", "5 秒后隐藏，轻触即可显示", "5 秒後隱藏，輕觸即可顯示"};
-            case "status": return new String[] {"Ẩn thanh trạng thái", "Hide status bar", "ステータスバーを隠す", "상태 표시줄 숨기기", "隐藏状态栏", "隱藏狀態列"};
-            case "status_d": return new String[] {"Khi đang mở trình phát và chạy Canvas", "While the player is open with Canvas playing", "Canvas再生中のプレーヤー画面で", "Canvas를 재생 중인 플레이어에서", "在播放器中播放 Canvas 时", "在播放器中播放 Canvas 時"};
-            case "need_login": return new String[] {"Để sử dụng Spotify Canvas, bạn cần đăng nhập tài khoản Spotify trước.", "To use Spotify Canvas, you need to sign in to your Spotify account first.", "Spotify Canvasを使うには、先にSpotifyアカウントにログインする必要があります。", "Spotify Canvas를 사용하려면 먼저 Spotify 계정에 로그인해야 합니다.", "要使用 Spotify Canvas，您需要先登录 Spotify 账号。", "要使用 Spotify Canvas，您需要先登入 Spotify 帳號。"};
-            case "saver": return new String[] {"Tắt khi tiết kiệm pin", "Off in Power Saving mode", "省電力モードではオフ", "절전 모드에서 끄기", "省电模式下关闭", "省電模式下關閉"};
-            case "saver_d": return new String[] {"Không tải và không phát Canvas khi máy đang tiết kiệm pin", "No Canvas downloads or playback while saving power", "省電力中はCanvasの取得と再生をしません", "절전 중에는 Canvas를 받거나 재생하지 않습니다", "省电时不下载也不播放 Canvas", "省電時不下載也不播放 Canvas"};
-            case "wide": return new String[] {"Canvas khi ngang/tablet", "Canvas in landscape/tablet", "横向き/タブレットでCanvas", "가로/태블릿에서 Canvas", "横屏/平板显示 Canvas", "橫向/平板顯示 Canvas"};
-            case "wide_d": return new String[] {"Hiện Canvas trong khung ảnh bìa", "Show Canvas inside the artwork frame", "アートワーク枠内に表示", "아트워크 틀 안에 표시", "在封面框内显示", "在封面框內顯示"};
-            case "seek": return new String[] {"Giữ mép để tua", "Hold edges to seek", "端を長押しでシーク", "가장자리를 길게 눌러 탐색", "长按边缘快进快退", "長按邊緣快轉倒轉"};
-            case "seek_d": return new String[] {"Giữ bên trái để tua lùi, bên phải để tua tới", "Hold left to rewind, right to fast-forward", "左で巻き戻し、右で早送り", "왼쪽은 되감기, 오른쪽은 빨리 감기", "按住左侧后退，右侧前进", "按住左側倒轉，右側快轉"};
-            case "delete_dl": return new String[] {"Xoá Canvas của nhạc đã tải", "Delete downloaded songs Canvas", "ダウンロード曲のCanvasを削除", "다운로드한 곡의 Canvas 삭제", "删除已下载歌曲的 Canvas", "刪除已下載歌曲的 Canvas"};
-            case "delete_dl_d": return new String[] {"Sẽ không tự tải lại cho đến khi bạn bấm tải", "Not fetched again until you tap download", "再取得は手動操作のみ", "직접 받기 전에는 다시 받지 않습니다", "手动获取前不会自动重新下载", "手動取得前不會自動重新下載"};
-            case "online": return new String[] {"Canvas của nhạc trực tuyến", "Streamed songs Canvas", "ストリーミング曲のCanvas", "스트리밍 곡 Canvas", "在线歌曲 Canvas", "線上歌曲 Canvas"};
-            case "limit": return new String[] {"Giới hạn", "Limit", "上限", "한도", "上限", "上限"};
-            case "used": return new String[] {"Đang dùng", "In use", "使用中", "사용 중", "已用", "已用"};
-            case "swipe": return new String[] {"Vuốt để chuyển bài", "Swipe to change song", "スワイプで曲を切り替え", "스와이프로 곡 넘기기", "滑动切换歌曲", "滑動切換歌曲"};
-            case "swipe_d": return new String[] {"Vuốt ngang trên vùng ảnh bìa", "Swipe sideways over the artwork", "アートワーク上を左右にスワイプ", "앨범 아트를 좌우로 스와이프", "在封面上左右滑动", "在封面上左右滑動"};
-            case "wifi": return new String[] {"Chỉ tải khi dùng Wi-Fi", "Load on Wi-Fi only", "Wi-Fi接続時のみ読み込む", "Wi-Fi에서만 불러오기", "仅通过 Wi-Fi 加载", "僅透過 Wi-Fi 載入"};
-            case "wifi_d": return new String[] {"Tiết kiệm dữ liệu di động", "Saves mobile data", "モバイルデータを節約", "모바일 데이터 절약", "节省移动数据", "節省行動數據"};
-            case "toasts": return new String[] {"Hiện thông báo", "Show messages", "通知を表示", "알림 표시", "显示提示", "顯示提示"};
-            case "toasts_d": return new String[] {"Báo kết quả và lỗi để dễ kiểm tra", "Show results and errors for troubleshooting", "結果とエラーを表示", "결과와 오류를 표시", "显示结果和错误信息", "顯示結果和錯誤訊息"};
-            case "playback": return new String[] {"Phát lại", "Playback", "再生", "재생", "播放", "播放"};
-            case "account": return new String[] {"Tài khoản Spotify", "Spotify account", "Spotifyアカウント", "Spotify 계정", "Spotify 账户", "Spotify 帳戶"};
-            case "login": return new String[] {"Đăng nhập Spotify", "Log in to Spotify", "Spotifyにログイン", "Spotify 로그인", "登录 Spotify", "登入 Spotify"};
-            case "in": return new String[] {"Đã đăng nhập", "Logged in", "ログイン済み", "로그인됨", "已登录", "已登入"};
-            case "out": return new String[] {"Chưa đăng nhập", "Not logged in", "未ログイン", "로그인되지 않음", "未登录", "未登入"};
-            case "logout": return new String[] {"Đăng xuất Spotify", "Log out of Spotify", "Spotifyからログアウト", "Spotify 로그아웃", "退出 Spotify", "登出 Spotify"};
-            case "login_done": return new String[] {"Đăng nhập Spotify xong", "Logged in to Spotify", "Spotifyにログインしました", "Spotify에 로그인했습니다", "已登录 Spotify", "已登入 Spotify"};
-            case "logout_done": return new String[] {"Đã đăng xuất Spotify", "Logged out of Spotify", "Spotifyからログアウトしました", "Spotify에서 로그아웃했습니다", "已退出 Spotify", "已登出 Spotify"};
-            case "found": return new String[] {"Canvas: đã tìm thấy", "Canvas found", "Canvasが見つかりました", "Canvas를 찾았습니다", "已找到 Canvas", "已找到 Canvas"};
-            case "missing": return new String[] {"Canvas: bài này không tìm thấy Canvas", "No Canvas for this song", "この曲のCanvasはありません", "이 곡의 Canvas가 없습니다", "此歌曲没有 Canvas", "此歌曲沒有 Canvas"};
-            case "error": return new String[] {"Lỗi Canvas: ", "Canvas error: ", "Canvasエラー: ", "Canvas 오류: ", "Canvas 错误：", "Canvas 錯誤："};
-            case "offline": return new String[] {"Lưu để xem offline", "Save for offline", "オフライン用に保存", "오프라인용 저장", "保存以供离线播放", "儲存供離線播放"};
-            case "offline_d": return new String[] {"Lưu Canvas của bài đã phát và bài đã tải", "Keep Canvas for played and downloaded songs", "再生・ダウンロードした曲のCanvasを保存", "재생하거나 다운로드한 곡의 Canvas 저장", "保存播放过和已下载歌曲的 Canvas", "儲存播放過和已下載歌曲的 Canvas"};
-            case "sync": return new String[] {"Tải Canvas cho nhạc đã tải", "Get Canvas for downloaded songs", "ダウンロード曲のCanvasを取得", "다운로드한 곡의 Canvas 받기", "为已下载歌曲获取 Canvas", "為已下載歌曲取得 Canvas"};
-            case "sync_d": return new String[] {"Nên dùng Wi-Fi và giữ app đang mở", "Use Wi-Fi and keep the app open", "Wi-Fiに接続し、アプリを開いたままに", "Wi-Fi를 사용하고 앱을 열어 두세요", "请使用 Wi-Fi 并保持应用打开", "請使用 Wi-Fi 並保持應用程式開啟"};
-            case "syncing": return new String[] {"Đang tải Canvas…", "Getting Canvas…", "Canvasを取得中…", "Canvas를 받는 중…", "正在获取 Canvas…", "正在取得 Canvas…"};
-            case "synced": return new String[] {"Đã kiểm tra Canvas:", "Canvas checked:", "Canvasを確認しました:", "Canvas 확인 완료:", "Canvas 检查完成：", "Canvas 檢查完成："};
-            case "clear": return new String[] {"Xoá Canvas đã lưu", "Delete saved Canvas", "保存したCanvasを削除", "저장된 Canvas 삭제", "删除已保存的 Canvas", "刪除已儲存的 Canvas"};
-            case "cleared": return new String[] {"Đã xoá", "Deleted", "削除しました", "삭제했습니다", "已删除", "已刪除"};
-            case "lyric": return new String[] {"Dòng lời bài hát", "Lyric line", "歌詞の行", "가사 한 줄", "单行歌词", "單行歌詞"};
-            case "lyric_d": return new String[] {"Hiện lời dưới tên nghệ sĩ (Apple Music, dự phòng LRCLIB)", "Show lyrics under the artist (Apple Music, then LRCLIB)", "アーティスト名の下に歌詞を表示（Apple Music、次にLRCLIB）", "아티스트 아래에 가사 표시 (Apple Music, LRCLIB)", "在歌手名下方显示歌词（Apple Music、LRCLIB）", "在歌手名稱下方顯示歌詞（Apple Music、LRCLIB）"};
-            case "handle": return new String[] {"Ẩn thanh trắng trên cùng", "Hide the top handle bar", "上部のハンドルバーを隠す", "상단 손잡이 바 숨기기", "隐藏顶部横条", "隱藏頂部橫條"};
-            case "handle_d": return new String[] {"Ở màn hình đang phát", "On the Now Playing screen", "再生中画面で", "지금 재생 중 화면에서", "在正在播放页面", "在播放中畫面"};
-            default: throw new IllegalArgumentException(key);
+    static String format(Context context, String key, Object... arguments) {
+        return String.format(Locale.ROOT, get(context, key), arguments);
+    }
+
+    static String network(Context context) {
+        return get(context, CanvasSettings.preferences(context).getBoolean("wifi_only", true) ? "wifi_required" : "network");
+    }
+
+    static String loginFailure(Context context, SpotifyToken.Failure reason) {
+        return get(context, switch (reason) {
+            case CANCELLED -> "login_cancelled";
+            case TIMEOUT -> "login_timeout";
+            default -> "login_failed";
+        });
+    }
+
+    static String error(Context context, Exception error, String fallback) {
+        if (error instanceof SocketTimeoutException) return get(context, "timeout");
+        if (error instanceof CanvasFailure failure) {
+            if ("network".equals(failure.key)) return network(context);
+            return format(context, failure.key, failure.arguments);
         }
+        return get(context, fallback);
     }
 }

@@ -25,9 +25,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Vị trí của tên bài, nghệ sĩ và dòng lời bên dưới. */
+/** Positions the track title, artist and lyric line. */
 final class TitleBlock {
-    /** Khoảng cách từ tên nghệ sĩ xuống dòng lời; tăng để hạ lời, giảm để xa thanh thời lượng. */
+    /** Vertical space between the artist and the lyrics. */
     private static final float LYRIC_GAP_DP = 10f;
     private final Map<ViewGroup, Boolean> unclipped = new LinkedHashMap<>();
     private TextView lyric;
@@ -42,7 +42,7 @@ final class TitleBlock {
     private float lyricTop;
     private static final float LINE_ANIM_MS = 280f;
 
-    /** Tên bài đang bị dời khỏi chỗ mặc định (player đang ẩn hoặc đang chừa chỗ cho lời). */
+    /** Whether the title has moved to make room for lyrics or hidden controls. */
     boolean displaced() {
         return offset != 0f;
     }
@@ -61,17 +61,17 @@ final class TitleBlock {
         View artwork = find(a, root, "artwork_container");
         boolean open = artwork != null && artwork.isShown();
         List<Lyrics.Line> lines = Lyrics.current;
-        // Chỉ hiện dòng lời khi Canvas đang chạy và player đã ẩn; Now Playing mặc định giữ nguyên.
+        // Only show lyrics when Canvas has hidden the player controls.
         boolean hidden = PlayerGestures.stage != null && PlayerGestures.stage.isHidden();
         boolean withLyric = open && hidden && !lines.isEmpty()
-            && CanvasSettings.preferences(a).getBoolean("lyric_line", true);
+            && CanvasSettings.lyricLine(a);
 
         if (lyric == null || lyric.getParent() != root) {
             if (lyric != null && lyric.getParent() != null) ((ViewGroup) lyric.getParent()).removeView(lyric);
             lyric = new TextView(a);
             lyric.setTextSize(19);
             lyric.setTypeface(Typeface.DEFAULT_BOLD);
-            // Nghiêng bằng nét vẽ nên áp dụng được cả với font không có bản nghiêng.
+            // Skew the paint so fonts without italics also work.
             lyric.getPaint().setTextSkewX(-0.22f);
             shownLyric = new WeakReference<>(lyric);
             lyric.setMaxLines(2);
@@ -87,12 +87,12 @@ final class TitleBlock {
         root.getLocationOnScreen(base);
         float naturalBottom = at[1] - base[1] - subtitle.getTranslationY() + subtitle.getHeight();
         int left = at[0] - base[0];
-        // Ở màn hình ngang tên bài nằm ở cột phải, nên không thể lấy lề trái làm lề phải.
+        // In landscape the title may be in the right column, so use a separate right margin.
         int margin = left > root.getWidth() / 4 ? Math.round(24 * d) : left;
         int width = Math.max(0, root.getWidth() - left - margin);
         if (withLyric) {
             matchTitleFont();
-            // Chừa chỗ theo cả bài: có câu nào phải xuống dòng thì chừa 2 dòng, tên bài không bị nhảy.
+            // Reserve two rows for the entire song if any line wraps. This keeps the title still.
             if (measuredFor != lines || measuredWidth != width) {
                 measuredFor = lines;
                 measuredWidth = width;
@@ -101,10 +101,10 @@ final class TitleBlock {
                     if (lyric.getPaint().measureText(line.text) > width) rows = 2;
             }
         }
-        // Player ẩn thì cụm nút cũng mờ đi: cho tên bài và nghệ sĩ dùng hết bề ngang.
+        // Use the space left by the hidden buttons.
         boolean roomy = open && hidden;
-        // Tên vừa bề ngang thì nới chính dòng gốc; tên dài hơn thì dùng bản chữ riêng để trôi, vì
-        // dòng gốc bị app thu lại liên tục nên hiệu ứng chạy chữ cứ khởi động lại.
+        // Widen short labels in place and use a separate scrolling copy for long labels.
+        // The app repeatedly resets the original width, which restarts its marquee.
         boolean longTitle = roomy && !fits(title, width), longSubtitle = roomy && !fits(subtitle, width);
         widen(title, roomy && !longTitle, width);
         widen(subtitle, roomy && !longSubtitle, width);
@@ -124,14 +124,14 @@ final class TitleBlock {
         title.setTranslationY(offset);
         subtitle.setTranslationY(offset);
         moveButtons(a, (ViewGroup) container, root, naturalBottom, d);
-        // Gọi sau khi đã đặt vị trí mới để bản chữ riêng đi cùng khung hình.
+        // Update copies after positioning so they move with the originals.
         titleRun.update(title, root, longTitle && !swiping, width);
         subtitleRun.update(subtitle, root, longSubtitle && !swiping, width);
         if (offset == 0f) clipAgain();
         managePreview(a);
 
         if (!withLyric) {
-            // Player hiện lại thì dòng lời mờ đi thay vì biến mất đột ngột.
+            // Fade the lyric out when the controls return.
             if (lyric.getVisibility() == View.VISIBLE && lyric.getAlpha() > 0.02f) {
                 lyric.setAlpha(Math.max(0f, lyric.getAlpha() - step * 1.5f));
                 lyric.setTranslationY(lyricTop);
@@ -150,7 +150,7 @@ final class TitleBlock {
         lyric.setTranslationX(x - lyric.getLeft());
         lyricTop = naturalBottom + offset + LYRIC_GAP_DP * d - lyric.getTop();
         show(lines);
-        // Dòng mới trượt nhẹ từ dưới lên và rõ dần.
+        // Slide the new line up and fade it in.
         float t = Math.min(1f, (now - lineAt) / LINE_ANIM_MS);
         float eased = 1f - (1f - t) * (1f - t);
         lyric.setTranslationY(lyricTop + (1f - eased) * 10 * d);
@@ -167,7 +167,7 @@ final class TitleBlock {
 
     private final Run titleRun = new Run(), subtitleRun = new Run();
 
-    /** Đang có hiệu ứng vuốt: nó tự vẽ chữ nên bản chữ trôi phải nhường. */
+    /** The swipe overlay draws its own text and takes priority over scrolling copies. */
     boolean swiping;
 
     void stopRuns() {
@@ -176,8 +176,8 @@ final class TitleBlock {
     }
 
     /**
-     * Thay chỗ dòng gốc bằng một TextView rộng hơn, tự cuộn ngay từ lúc hiện (marquee của Android
-     * luôn đợi hơn 1 giây). Dòng gốc chỉ bị làm trong suốt, và chỉ khi bản thay thế đã sẵn sàng.
+     * Start scrolling immediately instead of waiting for the system marquee.
+     * Hide the original only when the wider copy is ready.
      */
     private static final class Run {
         private static final float DP_PER_SECOND = 30f;
@@ -190,7 +190,7 @@ final class TitleBlock {
 
         void update(View view, ViewGroup root, boolean wanted, int width) {
             TextView source = textIn(view);
-            // setTransitionAlpha cần Android 10; không đụng tới alpha của dòng gốc.
+            // Transition alpha requires Android 10 and preserves the original opacity.
             if (!wanted || source == null || !view.isShown() || source.getHeight() == 0
                     || Build.VERSION.SDK_INT < 29) {
                 stop();
@@ -221,14 +221,14 @@ final class TitleBlock {
                 copy.setTypeface(source.getTypeface());
                 copy.setLetterSpacing(source.getLetterSpacing());
                 copy.getPaint().setFakeBoldText(source.getPaint().isFakeBoldText());
-                // Hai bản nối nhau để chữ trôi vòng không có khoảng trống dài.
+                // Repeat the label for continuous scrolling with a short gap.
                 SpannableStringBuilder loop = new SpannableStringBuilder(source.getText()).append(GAP);
                 stride = Layout.getDesiredWidth(loop, copy.getPaint());
                 copy.setText(loop.append(source.getText()));
             }
             if (copy.getCurrentTextColor() != source.getCurrentTextColor())
                 copy.setTextColor(source.getCurrentTextColor());
-            // Đặt khung ngay để vẽ được từ khung hình đầu tiên, không chờ lượt bố cục sau.
+            // Lay out the copy immediately so it draws on the first frame.
             if (changed || copy.getWidth() != width || copy.getHeight() != source.getHeight()) {
                 copy.getLayoutParams().width = width;
                 copy.getLayoutParams().height = source.getHeight();
@@ -259,7 +259,7 @@ final class TitleBlock {
 
     private final java.util.Set<View> widened = new java.util.HashSet<>();
 
-    // Bề rộng do ConstraintLayout đặt (dừng trước cụm nút), nên đo và đặt lại trước khi vẽ.
+    // Override the width set by ConstraintLayout before drawing.
     private void widen(View view, boolean wide, int width) {
         if (wide && view.getWidth() < width && view.getHeight() > 0) {
             view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -273,7 +273,7 @@ final class TitleBlock {
 
     private View previewList, previewGradients;
 
-    // Màn hình ngang: ẩn lời xem trước khi chưa mở tab lời; khi mở thì cắt để không đè lên tên bài.
+    // Hide the landscape preview until the lyrics tab opens, then clip it above the title.
     private void managePreview(Activity a) {
         View decor = a.getWindow().getDecorView();
         View list = CanvasStage.isWide(a) && title.isShown() ? find(a, decor, "lyrics_main_content") : null;
@@ -332,8 +332,8 @@ final class TitleBlock {
         return null;
     }
 
-    // Nút yêu thích và tuỳ chọn nằm trong cùng khối "player_action_buttons" với tên bài,
-    // nên dời nguyên khối đó thay vì dò từng nút theo vị trí (dễ bỏ sót nút yêu thích).
+    // Favorites and options share the player_action_buttons container.
+    // Move the whole container so neither button is missed.
     private void moveButtons(Activity a, ViewGroup container, ViewGroup root, float titleBottom, float d) {
         if ((buttons.isEmpty() || !buttons.get(0).isAttachedToWindow())
                 && SystemClock.uptimeMillis() >= nextSearch) {
@@ -350,8 +350,8 @@ final class TitleBlock {
             return;
         }
         unclip(bar, root);
-        // Đo trực tiếp mỗi khung hình để khớp đúng tâm nút với tâm tiêu đề, không giả định
-        // khoảng lệch tự nhiên giữa hai khối bằng với khoảng tiêu đề đã được nâng lên (offset).
+        // Align the centers on every frame because the title and buttons
+        // can start at different heights.
         int[] titleAt = new int[2], barAt = new int[2];
         title.getLocationOnScreen(titleAt);
         bar.getLocationOnScreen(barAt);
@@ -360,7 +360,7 @@ final class TitleBlock {
         bar.setTranslationY(titleCenter - barNaturalCenter);
     }
 
-    // Có mốc từng chữ thì sáng dần theo chữ, không thì sáng cả dòng.
+    // Highlight individual words when timing is available, otherwise highlight the whole line.
     private void show(List<Lyrics.Line> lines) {
         MediaSession session = PlayerGestures.session.get();
         PlaybackState state = session == null ? null : session.getController().getPlaybackState();
@@ -414,6 +414,19 @@ final class TitleBlock {
     private void clipAgain() {
         for (Map.Entry<ViewGroup, Boolean> e : unclipped.entrySet()) e.getKey().setClipChildren(e.getValue());
         unclipped.clear();
+    }
+
+    void release() {
+        reset();
+        if (shownLyric.get() == lyric) shownLyric.clear();
+        if (lyric != null && lyric.getParent() instanceof ViewGroup) ((ViewGroup) lyric.getParent()).removeView(lyric);
+        if (previewList != null) {
+            previewList.setClipBounds(null);
+            previewList.setVisibility(View.VISIBLE);
+        }
+        if (previewGradients != null) previewGradients.setAlpha(1f);
+        previewList = previewGradients = title = subtitle = lyric = null;
+        measuredFor = null;
     }
 
     private void reset() {

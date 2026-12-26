@@ -21,8 +21,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Vuốt chuyển bài: tên bài và nghệ sĩ đi theo ngón tay, tên bài trước/sau trượt vào ngay bên cạnh.
- * Chữ thật được giấu đi, thay bằng một lớp vẽ riêng cắt đúng khoảng chỗ của chữ, mép mờ dần.
+ * Slide the current and adjacent track labels with the user's finger.
+ * Draw them in a clipped overlay with faded edges while hiding the original labels.
  */
 final class SwipeText {
     private static final class Item {
@@ -34,14 +34,14 @@ final class SwipeText {
     }
 
     private final List<Item> items = new ArrayList<>();
-    /** {tên bài, nghệ sĩ} của bài kế bên; null nếu không biết. */
+    /** Title and artist of the adjacent track, or null if unknown. */
     private String[] previous, next;
     private Overlay overlay;
     private ValueAnimator animator;
     private float offset, stride = 1f, left, width, fade;
     private boolean releaseAtEnd;
 
-    /** limit là view nằm bên phải chữ (cụm nút); không có thì dùng bề rộng của chính chữ. */
+    /** Use the button group as the right boundary, or the label width if absent. */
     void capture(View limit, View... views) {
         release();
         int[] at = new int[2], limitAt = new int[2], base = new int[2];
@@ -67,7 +67,7 @@ final class SwipeText {
             width = Math.max(width, window);
             item.alpha = hidden(view);
             item.paint = new TextPaint(view.getPaint());
-            // Cho chữ dịch theo phần lẻ của pixel, không bị giật từng nấc khi trượt chậm.
+            // Use subpixel positioning for smooth slow swipes.
             item.paint.setFlags(item.paint.getFlags() | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG);
             item.paint.setColor(view.getCurrentTextColor());
             item.paint.setAlpha(Math.round(item.paint.getAlpha() * view.getAlpha()));
@@ -84,7 +84,7 @@ final class SwipeText {
         for (Item item : items) hide(item.view, 0f);
     }
 
-    /** Đang giữ các dòng chữ gốc ở trạng thái ẩn. */
+    /** Whether the overlay is hiding the original labels. */
     boolean busy() {
         return !items.isEmpty();
     }
@@ -99,24 +99,24 @@ final class SwipeText {
         set(x);
     }
 
-    /** Huỷ cú vuốt: chữ quay về chỗ cũ. */
+    /** Slide back to the original position after a cancelled swipe. */
     void settle() {
         releaseAtEnd = true;
         animate(offset, 0f, 260);
     }
 
-    /** Chữ cũ trôi ra, chữ của bài kế bên vào đúng chỗ. */
+    /** Slide the old labels out and the adjacent labels into place. */
     long leave(boolean forward, float velocity) {
         releaseAtEnd = false;
         float to = forward ? -stride : stride;
-        // Giảm tốc bắt đầu ở 2 × quãng / thời gian, nên chọn thời gian để nối đúng tốc độ ngón tay.
+        // Match the initial deceleration speed of twice the distance divided by the duration.
         long duration = velocity == 0f ? 300 : (long) (2000f * Math.abs(to - offset) / Math.abs(velocity));
         duration = Math.max(180, Math.min(320, duration));
         animate(offset, to, duration);
         return duration;
     }
 
-    /** Màn hình đã đổi bài: xem trước đúng thì chỉ việc trả chữ thật, sai thì cho chữ mới trượt vào. */
+    /** Restore the labels if the preview matched. Otherwise slide in the actual track. */
     void enter(boolean forward) {
         if (items.isEmpty()) return;
         String[] guess = forward ? next : previous;
@@ -135,7 +135,7 @@ final class SwipeText {
         animate(from, 0f, 260);
     }
 
-    /** Trả chữ về nguyên trạng ngay lập tức. */
+    /** Restore the original labels immediately. */
     void release() {
         stop();
         for (Item item : items) hide(item.view, item.alpha);
@@ -147,7 +147,7 @@ final class SwipeText {
         stride = 1f;
     }
 
-    // Transition alpha không bị app ghi đè khi gắn lại dữ liệu bài mới.
+    // Transition alpha survives the app rebinding the new track.
     private static float hidden(View view) {
         return Build.VERSION.SDK_INT >= 29 ? view.getTransitionAlpha() : view.getAlpha();
     }

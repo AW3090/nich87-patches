@@ -1,7 +1,5 @@
 package app.voidhack.extension.applemusic.lyrics;
 
-import app.voidhack.extension.applemusic.canvas.CanvasSettings;
-import app.voidhack.extension.applemusic.library.PatchSettings;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ClipData;
@@ -41,13 +39,14 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
-import app.voidhack.extension.applemusic.appearance.AppleToggle;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import app.voidhack.extension.applemusic.tablet.TabletLyricTextView;
 
 import app.voidhack.extension.applemusic.appearance.MaterialYouAccent;
+import app.voidhack.extension.applemusic.canvas.CanvasSettings;
+import app.voidhack.extension.applemusic.library.PatchSettings;
 
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -1146,8 +1145,8 @@ final class LrclibUi {
                 LinearLayout lineCard = page.card();
                 page.addSwitchRow(
                         lineCard,
-                        CanvasSettings.text(activity, "lyric"),
-                        CanvasSettings.text(activity, "lyric_d"),
+                        CanvasSettings.text(activity, "lyric_line"),
+                        CanvasSettings.text(activity, "lyric_line_sub"),
                         CanvasSettings.lyricLine(activity),
                         checked -> CanvasSettings.setLyricLine(activity, checked)
                 );
@@ -2749,9 +2748,14 @@ final class LrclibUi {
             }
             row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
 
-            AppleToggle sw = new AppleToggle(activity, accent, systemGray);
+            Switch sw = new Switch(activity);
+            sw.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
             sw.setChecked(checked);
             sw.setEnabled(enabled);
+            sw.setThumbTintList(new ColorStateList(
+                    new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                    new int[]{accent, systemGray}
+            ));
             if (enabled) {
                 sw.setOnCheckedChangeListener((buttonView, isChecked) -> onChanged.accept(isChecked));
                 row.setOnClickListener(v -> sw.toggle());

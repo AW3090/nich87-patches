@@ -4,12 +4,12 @@ group = "app.voidhack"
 
 patches {
     about {
-        name = "Nich87 x AW3090 Patches"
-        description = "Custom patches by Nich87 and AW3090 for use with Morphe."
-        source = "https://github.com/AW3090/nich87-and-AW3090-patches"
-        author = "Nich87, AW3090"
+        name = "Nich87 Patches"
+        description = "Custom patches by Nich87 for use with Morphe."
+        source = "https://github.com/Nich87/nich87-patches"
+        author = "Nich87"
         contact = "https://github.com/Nich87/nich87-patches/issues"
-        website = "https://github.com/AW3090/nich87-and-AW3090-patches"
+        website = "https://github.com/Nich87/nich87-patches"
         license = "GPLv3"
     }
 }

@@ -30,7 +30,6 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
-import app.voidhack.extension.applemusic.appearance.AppleToggle;
 import android.widget.TextView;
 
 import app.voidhack.extension.applemusic.appearance.MaterialYouAccent;
@@ -173,12 +172,14 @@ final class MetadataRepairPage {
         search.setText(query);
         searchRow.addView(search, new LinearLayout.LayoutParams(0, dp(44), 1));
         header.addView(searchRow, new LinearLayout.LayoutParams(-1, -2));
-        AppleToggle scope = new AppleToggle(activity, accent, color("system_gray"));
+        Switch scope = new Switch(activity);
+        scope.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         scope.setText(label("romanized_only"));
         scope.setTextColor(primary);
         scope.setTextSize(15);
         scope.setTypeface(regular);
         scope.setChecked(onlyRomanized);
+        scope.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}}, new int[]{accent, color("system_gray")}));
         header.addView(scope, new LinearLayout.LayoutParams(-1, dp(48)));
         LinearLayout tools = new LinearLayout(activity);
         tools.setGravity(Gravity.CENTER_VERTICAL);

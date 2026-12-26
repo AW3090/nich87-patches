@@ -8,7 +8,7 @@ import android.net.Uri;
 import android.view.Surface;
 import android.view.TextureView;
 
-/** Video lặp, tắt tiếng, cắt giữa để lấp đầy màn hình. */
+/** Loops a muted video with a center crop. */
 final class CanvasView extends TextureView implements TextureView.SurfaceTextureListener {
     private final String url;
     private MediaPlayer player;
@@ -60,8 +60,8 @@ final class CanvasView extends TextureView implements TextureView.SurfaceTexture
     }
 
     /**
-     * Cắt giữa hình cho khung đang thấy, khi view đang bị scale sx, sy (1, 1 là bình thường).
-     * Bù lại hai hệ số này nên hình trên màn hình luôn giữ đúng tỉ lệ.
+     * Center the crop in the visible frame as the view scales.
+     * Compensate for both scale factors to preserve the aspect ratio.
      */
     void crop(float sx, float sy) {
         float w = getWidth(), h = getHeight(), vw = videoWidth(), vh = videoHeight();

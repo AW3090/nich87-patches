@@ -56,8 +56,8 @@ import java.util.function.BooleanSupplier;
 import app.voidhack.extension.applemusic.appearance.SettingsPage;
 
 /**
- * Predictive back cho trang album/playlist: trang trượt ngang theo ngón tay, trang trước dịch vào
- * từ bên trái và sáng dần (kiểu One UI); thả ra thì đóng, huỷ thì bật về. Chỉ chạy trên Android 14 trở lên.
+ * On Android 14 and later, slide the current page with the back gesture while revealing
+ * the previous page. Cancelling the gesture restores the current page.
  */
 public final class PredictiveBack implements Application.ActivityLifecycleCallbacks {
     private static final String TAG = "VoidhackBack";
@@ -65,20 +65,21 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
     private static final long TAP_WINDOW_MS = 1500, MENU_WINDOW_MS = 30_000, COVER_HOLD_MS = 160, COVER_FADE_MS = 180;
     private static final long CLOSE_MS = 280, CANCEL_MS = 220;
     private static final long OPEN_MS = 320, LOADING_POLL_MS = 50, LOADING_LIMIT_MS = 4000, REVEAL_MS = 180;
-    /** Chờ trang dựng xong phần nặng rồi mới trượt: chờ nội dung tối đa SOFT, chờ luồng rảnh tối đa HARD. */
+    /** Wait up to the soft limit for content and the hard limit for smooth frames. */
     private static final long SETTLE_SOFT_MS = 250, SETTLE_HARD_MS = 450, SMOOTH_FRAME_MS = 34, MAX_STEP_MS = 24;
     private static final long[] RECHECK_MS = {50, 250, 600, 1500};
-    /** Trang trước bắt đầu lệch trái bấy nhiêu bề rộng và bị phủ tối bấy nhiêu (0..255). */
+    /** Initial horizontal offset as a fraction of the page width and dimming alpha (0-255). */
     private static final float PARALLAX = 0.25f;
     private static final int DIM = 51;
 
+    private static volatile boolean initialized;
     private static WeakReference<Activity> current = new WeakReference<>(null);
     private static final Set<Window> wrapped = Collections.newSetFromMap(new WeakHashMap<>());
-    // Ảnh màn hình ngay trước lần chạm gần nhất: trang trước, để che chỗ nháy khi app dựng lại nó.
+    // Keep a snapshot from the last tap to hide flicker while the previous page is rebuilt.
     private static Bitmap lastScreen;
     private static long lastScreenTime;
     private static Runnable dismissCover;
-    // Ảnh cả cửa sổ (có mini-player, tab bar) chụp lúc mở menu: nền cho cửa sổ Settings che kín màn hình.
+    // Settings covers the mini player and tab bar, so capture the full window when a menu opens.
     private static Bitmap lastFull;
     private static long lastFullTime;
     private static WeakReference<Page> active = new WeakReference<>(null);
@@ -102,11 +103,11 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
                             arrow[0] = arrowAt(window, down[0], down[1]);
                         } else if (event.getActionMasked() == MotionEvent.ACTION_UP
                                 && Math.hypot(event.getX() - down[0], event.getY() - down[1]) <= slop) {
-                            // Chỉ chụp khi là cú chạm: vuốt/cuộn không còn tốn thời gian chụp màn hình.
+                            // Capture taps only. Swipes and scrolling do not need snapshots.
                             Page page = arrow[0];
                             if (page != null && event.getEventTime() - event.getDownTime() < 500
                                     && arrowAt(window, event.getX(), event.getY()) == page) {
-                                // Nút mũi tên: huỷ cú bấm của app rồi đóng trang bằng cùng hiệu ứng vuốt.
+                                // Cancel the app's tap and use the gesture animation for the back arrow.
                                 MotionEvent cancel = MotionEvent.obtain(event);
                                 cancel.setAction(MotionEvent.ACTION_CANCEL);
                                 try {
@@ -118,7 +119,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
                                 return true;
                             }
                             capture(window);
-                            // Trang không có cử chỉ riêng: để app tự xử lý cú bấm, trang đóng thật mới trượt.
+                            // For other pages, let the app handle the tap and animate only if the page closes.
                             if (inArrowArea(window, down[0], down[1])
                                     && inArrowArea(window, event.getX(), event.getY())) {
                                 try {
@@ -129,8 +130,8 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
                             }
                         }
                     }
-                    // Mở menu hay activity khác: chụp lại màn hình đang đứng, vì cú chạm chọn mục
-                    // trong menu nằm ở cửa sổ khác nên không đi qua đây.
+                    // A menu item can open another activity from a separate window.
+                    // Capture the current page before focus moves to that window.
                     if ("onWindowFocusChanged".equals(method.getName()) && Boolean.FALSE.equals(args[0])) {
                         try {
                             capture(window);
@@ -148,8 +149,8 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
     }
 
     /**
-     * Chụp riêng khung chứa trang (tab_navigation_host). Mini-player và tab bar nằm ngoài khung này
-     * nên không lọt vào ảnh. Màn hình không có khung đó thì chụp cả cửa sổ như cũ.
+     * Capture tab_navigation_host to exclude the mini player and tab bar.
+     * Fall back to the full window only when there is no visible page host.
      */
     private static void capture(Window window) {
         View decor = window.getDecorView();
@@ -170,7 +171,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             } catch (RuntimeException error) {
                 Log.w(TAG, "Could not render the previous page", error);
             }
-            // Không lùi về chụp cả màn hình: ảnh đó có mini-player và tab bar.
+            // A full-window fallback here would include the mini player and tab bar.
             return;
         }
         copyWindow(window, screen -> {
@@ -201,13 +202,13 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         }, new Handler(Looper.getMainLooper()));
     }
 
-    /** Trang đang nhận cử chỉ, nếu điểm chạm nằm trên nút mũi tên của nó. */
+    /** Return the active gesture owner if the tap hit its back arrow. */
     private static Page arrowAt(Window window, float x, float y) {
         Page page = active.get();
         return page != null && page.isArrow(window, x, y) ? page : null;
     }
 
-    /** Vẽ host bằng GPU vào một bitmap cỡ cửa sổ, đúng vị trí của nó. */
+    /** Render the host at its window coordinates into a window-sized bitmap using the GPU. */
     private static Bitmap render(View decor, View host, int background) {
         int width = decor.getWidth(), height = decor.getHeight();
         int[] at = new int[2];
@@ -245,7 +246,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
 
     private static final long ARROW_LIMIT_MS = 700;
 
-    /** Góc trên, phía đầu dòng: chỗ của nút mũi tên. */
+    /** Check the top start corner for the back arrow. */
     private static boolean inArrowArea(Window window, float x, float y) {
         View decor = window.getDecorView();
         float size = 68f * decor.getResources().getDisplayMetrics().density;
@@ -271,8 +272,8 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
     }
 
     /**
-     * Theo dõi nội dung giữa màn hình sau cú bấm mũi tên. Nếu nó bị gỡ (trang đã đóng) thì phủ ảnh
-     * trang vừa đóng lên trang trước rồi trượt ra. Không có gì đóng thì không làm gì.
+     * Watch the center of the page after a back-arrow tap. If the content detaches,
+     * slide its snapshot off the previous page. Otherwise leave the page alone.
      */
     private static void slideOutIfClosed(Window window) {
         View decor = window.getDecorView();
@@ -281,14 +282,14 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         int id = context.getResources().getIdentifier("tab_navigation_host", "id", context.getPackageName());
         View found = id == 0 ? null : decor.findViewById(id);
         Bitmap page = lastScreen;
-        // Activity khác (không có khung trang) đã có hiệu ứng đóng của hệ thống.
+        // The system handles transitions between activities.
         if (!(found instanceof ViewGroup) || !found.isShown() || page == null) return;
-        // Ảnh này là trang sắp đóng, không được dùng làm "trang trước" cho trang nào.
+        // This snapshot shows the closing page. Never reuse it as a previous page.
         lastScreenTime = 0;
         ViewGroup host = (ViewGroup) found;
         View hit = deepestAt(host, decor.getWidth() / 2f, decor.getHeight() / 2f);
         View target = hit;
-        // Dòng trong danh sách có thể bị tái sử dụng, nên theo dõi cả danh sách hay trang Compose.
+        // Rows can be recycled. Watch the list or Compose page instead.
         for (View v = hit; v != host && v.getParent() instanceof View; v = (View) v.getParent()) {
             String name = v.getClass().getName();
             if (name.endsWith("RecyclerView") || name.endsWith("ComposeView")) target = v;
@@ -318,7 +319,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             @Override public void draw(Canvas canvas) {
                 float left = width * progress[0];
                 canvas.save();
-                // host có thể đang được dịch con, còn lớp phủ thì đứng theo host.
+                // The overlay stays anchored to the host even as its children move.
                 canvas.clipRect(0, 0, width, height);
                 paint.setColor(Color.argb((int) (DIM * (1f - progress[0])), 0, 0, 0));
                 canvas.drawRect(0, 0, left, height, paint);
@@ -336,7 +337,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         host.getOverlay().add(cover);
         ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
         animator.setDuration(CLOSE_MS);
-        // Cho trang trước một nhịp để dựng xong rồi mới trượt.
+        // Give the previous page a frame to lay out before starting the slide.
         animator.setStartDelay(48);
         animator.setInterpolator(motionCurve());
         animator.addUpdateListener(a -> {
@@ -360,26 +361,27 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         for (int i = 0; i < host.getChildCount(); i++) host.getChildAt(i).setTranslationX(x);
     }
 
-    private static final WeakHashMap<Window, PlayerBack> players = new WeakHashMap<>();
+    private static final WeakHashMap<Window, WeakReference<PlayerBack>> players = new WeakHashMap<>();
 
     private static void watchPlayer(Activity activity) {
         if (Build.VERSION.SDK_INT < 34) return;
         Window window = activity.getWindow();
-        if (players.containsKey(window)) return;
-        // Listener nằm trong cây view của chính cửa sổ nên sống đúng bằng cửa sổ đó.
+        WeakReference<PlayerBack> existing = players.get(window);
+        if (existing != null && existing.get() != null) return;
+        // The window's view tree owns the listener.
         PlayerBack player = new PlayerBack(activity);
-        players.put(window, player);
+        players.put(window, new WeakReference<>(player));
         window.getDecorView().getViewTreeObserver().addOnPreDrawListener(player);
     }
 
     /**
-     * Trình phát đang mở hết: vuốt back thì hạ nhẹ theo ngón tay, thả ra thì để app thu về mini player
-     * và cho trình phát rơi tiếp từ đúng chỗ đang đứng.
+     * An expanded player follows the gesture partway down the screen. On release,
+     * let the app collapse it to the mini player from the current position.
      */
     private static final class PlayerBack implements ViewTreeObserver.OnPreDrawListener, OnBackAnimationCallback {
-        // Phần chiều cao màn hình hạ xuống khi vuốt hết cỡ.
+        // Fraction of the player's height to reveal at full gesture progress.
         private static final float PEEK = 0.12f;
-        // Chờ app bắt đầu thu; quá hạn mà chưa nhúc nhích (vd. chỉ đóng tab lời) thì đưa về chỗ cũ.
+        // Restore the player if the app only closed another panel, such as lyrics.
         private static final long WAIT_MS = 180, DROP_LIMIT_MS = 700;
 
         private final WeakReference<Activity> activity;
@@ -387,14 +389,34 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         private long nextSearch;
         private boolean registered, busy;
         private View sheet;
+        private Runnable pendingDrop;
 
         PlayerBack(Activity activity) {
             this.activity = new WeakReference<>(activity);
         }
 
+        void dispose(Activity owner) {
+            activity.clear();
+            rootRef.clear();
+            ViewTreeObserver observer = owner.getWindow().getDecorView().getViewTreeObserver();
+            if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+            if (registered) {
+                owner.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(this);
+                registered = false;
+            }
+            if (sheet != null) {
+                if (pendingDrop != null) sheet.removeCallbacks(pendingDrop);
+                sheet.animate().cancel();
+                sheet.setTranslationY(0f);
+                sheet = null;
+            }
+            pendingDrop = null;
+            busy = false;
+        }
+
         @Override public boolean onPreDraw() {
             Activity owner = activity.get();
-            // Đang vuốt hoặc đang rơi thì vị trí trình phát do ta dịch, không xét lại.
+            // Ignore the translated position during the gesture and collapse animation.
             if (owner == null || busy) return true;
             boolean expanded = expanded(owner);
             if (expanded == registered) return true;
@@ -432,7 +454,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             return at[1];
         }
 
-        /** View mà app kéo lên xuống: con trực tiếp của CoordinatorLayout chứa trình phát. */
+        /** The player moves with the direct child of its CoordinatorLayout. */
         private static View sheetOf(View root) {
             for (View v = root; v.getParent() instanceof View; v = (View) v.getParent()) {
                 if (v.getParent().getClass().getName().contains("CoordinatorLayout")) return v;
@@ -452,7 +474,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         @Override public void onBackProgressed(BackEvent event) {
             if (sheet == null) return;
             float progress = Math.max(0f, Math.min(1f, event.getProgress()));
-            // Nhúc nhích rõ ngay từ đầu rồi chậm dần.
+            // Move quickly at first, then ease out.
             float eased = 1f - (1f - progress) * (1f - progress);
             sheet.setTranslationY(sheet.getHeight() * PEEK * eased);
         }
@@ -462,19 +484,34 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
                 busy = false;
                 return;
             }
-            sheet.animate().translationY(0f).setDuration(CANCEL_MS).withEndAction(() -> busy = false).start();
+            restoreSheet(CANCEL_MS);
+        }
+
+        private void restoreSheet(long duration) {
+            View moving = sheet;
+            if (duration == 0 || !moving.isAttachedToWindow()) {
+                moving.setTranslationY(0f);
+                sheet = null;
+                busy = false;
+                return;
+            }
+            moving.animate().translationY(0f).setDuration(duration).withEndAction(() -> {
+                if (sheet != moving) return;
+                sheet = null;
+                busy = false;
+            }).start();
         }
 
         @Override public void onBackInvoked() {
             Activity owner = activity.get();
             if (owner == null) return;
             View moving = sheet;
-            // Gỡ callback của mình trước để nút back đi vào đúng xử lý của app.
+            // Unregister before handing back to the app so it receives the event.
             owner.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(this);
             registered = false;
             busy = true;
             if (moving == null) {
-                // Nút back 3 phím: không có cử chỉ, cứ để app thu như thường.
+                // Three-button navigation has no gesture progress to restore.
                 owner.onBackPressed();
                 busy = false;
                 return;
@@ -483,35 +520,44 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             int start = Math.round(top(moving) - offset);
             long began = SystemClock.uptimeMillis();
             owner.onBackPressed();
-            boolean[] moved = {false};
-            moving.postOnAnimation(new Runnable() {
+            if (sheet != moving) return;
+            if (!moving.isAttachedToWindow()) {
+                restoreSheet(0);
+                return;
+            }
+            pendingDrop = new Runnable() {
+                private boolean moved;
+
                 @Override public void run() {
+                    if (sheet != moving) return;
                     int now = Math.round(top(moving) - moving.getTranslationY());
                     long elapsed = SystemClock.uptimeMillis() - began;
-                    if (now - start > 2) moved[0] = true;
-                    // Đứng yên tại chỗ đã hạ cho tới khi app đuổi kịp, nên không bị nảy ngược lên.
+                    if (now - start > 2) moved = true;
+                    // Hold the offset until the app catches up to prevent a jump backward.
                     float left = Math.max(0f, offset - (now - start));
                     moving.setTranslationY(left);
-                    boolean stuck = !moved[0] && elapsed > WAIT_MS;
+                    boolean stuck = !moved && elapsed > WAIT_MS;
                     if (left > 0f && !stuck && elapsed < DROP_LIMIT_MS && moving.isAttachedToWindow()) {
                         moving.postOnAnimation(this);
                         return;
                     }
-                    sheet = null;
-                    moving.animate().translationY(0f).setDuration(left > 0f ? CANCEL_MS : 0)
-                            .withEndAction(() -> busy = false).start();
+                    pendingDrop = null;
+                    restoreSheet(left > 0f ? CANCEL_MS : 0);
                 }
-            });
+            };
+            moving.postOnAnimation(pendingDrop);
         }
     }
 
     public static void init(Application app) {
-        app.registerActivityLifecycleCallbacks(new PredictiveBack());
+        if (initialized) return;
+        initialized = true;
+        if (Build.VERSION.SDK_INT >= 34) app.registerActivityLifecycleCallbacks(new PredictiveBack());
     }
 
-    /** Luôn bật từ Android 14, máy cũ hơn thì tắt; không có công tắc trong cài đặt. */
+    /** Animated gestures require both the selected patch and Android 14 or later. */
     public static boolean enabled(Context context) {
-        return Build.VERSION.SDK_INT >= 34;
+        return initialized && Build.VERSION.SDK_INT >= 34;
     }
 
     private static final String MUSIC = "com.apple.android.music.";
@@ -559,8 +605,8 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             MUSIC + "download.fragment.DownloadingFragment",
             MUSIC + "amplify.AmplifyRedeemCodeFragment");
     private static final String SETTINGS = MUSIC + "settings2.fragment.";
-    // Trang đã gắn cử chỉ (một trang có thể bị móc từ cả lớp riêng lẫn lớp nền) và ảnh trang trước
-    // của từng fragment, vì view bị dựng lại mỗi lần quay về từ back stack.
+    // Deduplicate base-class and subclass hooks. Keep snapshots per fragment because
+    // the back stack can recreate the same fragment's view.
     private static final WeakHashMap<View, Boolean> seen = new WeakHashMap<>();
     private static final WeakHashMap<Object, Bitmap> previousOf = new WeakHashMap<>();
 
@@ -569,8 +615,9 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         return PAGES.contains(name) || name.startsWith(SETTINGS);
     }
 
-    /** Gọi từ onViewCreated của các trang con (album, playlist, nghệ sĩ, cài đặt...). */
+    /** Called from onViewCreated for supported pages such as albums, playlists and settings. */
     public static void opened(Object fragment, View page) {
+        if (!initialized) return;
         try {
             if (fragment == null || page == null || !supported(fragment) || seen.put(page, true) != null) return;
             Activity activity = current.get();
@@ -581,14 +628,14 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
                 return;
             }
             Log.i(TAG, "Page opened: " + fragment.getClass().getSimpleName());
-            // Trang trước của một fragment không đổi: giữ ảnh chụp lần đầu, để lúc quay về từ trang con
-            // không lấy nhầm ảnh trang con đó.
+            // Keep the initial snapshot for this fragment so navigating back from a child
+            // does not replace it with a snapshot of the child.
             Bitmap previous = previousOf.get(fragment);
-            // Cửa sổ Settings mở từ menu nên ảnh có thể được chụp khá lâu trước đó.
+            // Allow more time for Settings because it opens through a menu.
             long window = fragment.getClass().getName().equals(SETTINGS + "SettingsFragment")
                     ? MENU_WINDOW_MS : TAP_WINDOW_MS;
             boolean first = !previousOf.containsKey(fragment);
-            // Cửa sổ Settings che cả mini-player và tab bar, nên nền của nó là ảnh cả màn hình.
+            // Settings covers the mini player and tab bar, so use the full-window snapshot.
             boolean settingsRoot = fragment.getClass().getName().equals(SETTINGS + "SettingsFragment");
             if (previous == null && settingsRoot && lastFull != null
                     && SystemClock.uptimeMillis() - lastFullTime <= window) {
@@ -599,7 +646,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
                 previous = lastScreen;
                 if (previous != null) previousOf.put(fragment, previous);
             }
-            // Chỉ trượt vào khi mở mới; quay về từ back stack thì không.
+            // Only animate the first opening, not a return from the back stack.
             new Page(activity, page, previous, first && previous != null);
         } catch (RuntimeException error) {
             Log.w(TAG, "Predictive back unavailable", error);
@@ -610,7 +657,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         return new PathInterpolator(0.25f, 0.1f, 0.2f, 1f);
     }
 
-    /** Ảnh trang trước, tự vẽ độ lệch và lớp tối theo tiến trình vuốt. */
+    /** Offset and dim the previous page according to gesture progress. */
     private static final class Backdrop extends Drawable {
         private final Bitmap bitmap;
         private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -618,7 +665,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
 
         private final int cropLeft, cropTop, width;
 
-        /** Vẽ thẳng từ ảnh chụp, không cắt ra bản sao: sao chép cả màn hình làm khựng khung đầu. */
+        /** Draw directly from the snapshot to avoid copying a full screen on the first frame. */
         Backdrop(Bitmap bitmap, int cropLeft, int cropTop, int width) {
             this.bitmap = bitmap;
             this.cropLeft = cropLeft;
@@ -645,7 +692,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
-    /** Màu nền đang thực sự nằm dưới view: nền đặc gần nhất, rồi tới màu nền của app. */
+    /** Use the nearest opaque background, falling back to the app's background color. */
     private static int surfaceColor(Activity activity, View view) {
         for (Object v = view.getParent(); v instanceof View; v = ((View) v).getParent()) {
             Drawable background = ((View) v).getBackground();
@@ -667,27 +714,28 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
     }
 
     /**
-     * Gọi TRƯỚC dialog.show(): bộ vẽ phần cứng chốt cửa sổ đục hay trong suốt ngay lúc cửa sổ được
-     * thêm vào. Đổi sau đó thì khung cũ không được xoá, trang thu nhỏ để lại vệt chồng và nháy.
+     * Call before dialog.show() so the hardware renderer creates a translucent window.
+     * Changing opacity later can leave stale frames behind the moving page.
      */
     public static void prepare(Dialog dialog) {
+        if (!initialized || Build.VERSION.SDK_INT < 34) return;
         Window window = dialog.getWindow();
-        if (Build.VERSION.SDK_INT < 34 || window == null || !enabled(dialog.getContext())) return;
+        if (window == null) return;
         window.setFormat(PixelFormat.TRANSLUCENT);
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
     }
 
     /**
-     * Predictive back cho trang dạng Dialog (Patches settings và các trang con). Màn hình phía sau là
-     * màn hình thật nên không cần ảnh chụp. Gọi sau dialog.show(); content phải tự vẽ nền đặc.
+     * Attach after dialog.show(). The content supplies the opaque page background
+     * and the live window beneath the dialog supplies the previous page.
      */
     public static void attach(Dialog dialog, View content) {
         attach(dialog, content, () -> true);
     }
 
-    /** canClose trả false khi trang đang bận (đang quét, đang sửa) và không được đóng. */
+    /** A busy page can block dismissal while it scans or repairs the library. */
     public static void attach(Dialog dialog, View content, BooleanSupplier canClose) {
-        if (Build.VERSION.SDK_INT < 34 || !enabled(content.getContext()) || dialog.getWindow() == null) return;
+        if (!initialized || Build.VERSION.SDK_INT < 34 || dialog.getWindow() == null) return;
         try {
             DialogPage page = new DialogPage(dialog, content, canClose);
             page.register();
@@ -698,24 +746,24 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
     }
 
     /**
-     * Bảng trượt từ đáy: bảng hạ dần theo ngón tay, thả ra thì gọi close. Luôn đăng ký (kể cả khi tắt
-     * hiệu ứng) vì activity đã bật enableOnBackInvokedCallback nên OnKeyListener không còn nhận nút back.
+     * Slide the sheet down with the gesture, then invoke its normal close action.
+     * With the manifest opt-in, back events can bypass the dialog's key listener.
      */
     public static void attachSheet(Dialog dialog, View sheet, Runnable close) {
+        if (!initialized) return;
         if (Build.VERSION.SDK_INT < 34) {
-            // Android 13: không có tiến trình vuốt, nhưng nút back vẫn phải chạy đúng hàm đóng của bảng.
+            // Android 13 delivers back without gesture progress.
             onBack(dialog, close);
             return;
         }
-        boolean follow = sheet != null && enabled(dialog.getContext());
         dialog.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT, new OnBackAnimationCallback() {
                     @Override public void onBackProgressed(BackEvent event) {
-                        if (follow) sheet.setTranslationY(sheet.getHeight() * 0.2f * event.getProgress());
+                        if (sheet != null) sheet.setTranslationY(sheet.getHeight() * 0.2f * event.getProgress());
                     }
 
                     @Override public void onBackCancelled() {
-                        if (follow) sheet.animate().translationY(0f).setDuration(CANCEL_MS).start();
+                        if (sheet != null) sheet.animate().translationY(0f).setDuration(CANCEL_MS).start();
                     }
 
                     @Override public void onBackInvoked() {
@@ -724,15 +772,15 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
                 });
     }
 
-    /** Trang tự hỏi trước khi đóng (còn thay đổi chưa lưu): chỉ chuyển nút back về đúng hàm đóng. */
+    /** Let pages with unsaved changes confirm before closing. */
     public static void onBack(Dialog dialog, Runnable action) {
-        if (Build.VERSION.SDK_INT < 33) return;
+        if (!initialized || Build.VERSION.SDK_INT < 33) return;
         OnBackInvokedCallback callback = action::run;
         dialog.getOnBackInvokedDispatcher()
                 .registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
     }
 
-    /** Cho nút mũi tên của trang Patches: trượt ra như khi vuốt rồi mới chạy action. */
+    /** Slide a settings page out before running its back-arrow action. */
     public static void close(Dialog dialog, Runnable action) {
         WeakReference<DialogPage> reference = dialogs.get(dialog);
         DialogPage page = reference == null ? null : reference.get();
@@ -766,12 +814,12 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
 
         void register() {
             Window window = dialog.getWindow();
-            // Cửa sổ phải trong suốt thì mới thấy trang phía sau; nền do chính content vẽ.
+            // A transparent window reveals the previous page behind the opaque content.
             window.setBackgroundDrawable(scrim);
             navigationColor = window.getNavigationBarColor();
             dialog.getOnBackInvokedDispatcher()
                     .registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this);
-            // Thay hiệu ứng mở mặc định của Dialog bằng trượt vào từ bên phải.
+            // Replace the default dialog animation with a slide from the right.
             window.setWindowAnimations(0);
             view.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
                 @Override public boolean onPreDraw() {
@@ -789,7 +837,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             if (animator != null) animator.cancel();
             reset();
             if (!canClose.getAsBoolean()) return;
-            // Content đã trải xuống dưới thanh điều hướng, nên để thanh này trong suốt khi đang thu nhỏ.
+            // The content extends behind the navigation bar. Make the bar transparent during the slide.
             dialog.getWindow().setNavigationBarColor(Color.TRANSPARENT);
         }
 
@@ -835,7 +883,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
                         then.run();
                         if (dialog.isShowing()) reset();
                     } else if (dialog.isShowing()) {
-                        // Giống nút back mặc định của Dialog, để các OnCancelListener vẫn chạy.
+                        // Use the dialog's normal cancellation path so OnCancelListener still runs.
                         dialog.cancel();
                     }
                 }
@@ -865,7 +913,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         out.set(at[0], at[1], at[0] + view.getWidth(), at[1] + view.getHeight());
     }
 
-    /** View đang vẽ trên cùng tại một điểm của cửa sổ. */
+    /** Find the topmost view drawn at a point in the window. */
     private static View topAt(View view, float x, float y) {
         if (view.getVisibility() != View.VISIBLE || view.getAlpha() == 0f) return null;
         RectF area = new RectF();
@@ -882,7 +930,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         return view.willNotDraw() ? null : view;
     }
 
-    /** Đã có nội dung: không còn vòng tải và danh sách có mục (hoặc trang Compose đã dựng). */
+    /** Content is ready when the spinner is gone and the list or Compose page is populated. */
     private static boolean loaded(View page) {
         return !has(page, false) && has(page, true);
     }
@@ -890,7 +938,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
     private static boolean has(View view, boolean content) {
         if (view.getVisibility() != View.VISIBLE || view.getAlpha() == 0f) return false;
         String name = view.getClass().getName();
-        // DancingProgressBar là sóng nhạc ở bài đang phát, thanh có tiến độ là tiến độ tải: đều không phải đang tải trang.
+        // Ignore the playback waveform and determinate download progress bars.
         if (!content && (name.endsWith(".Loader") || view instanceof android.widget.ProgressBar
                 && ((android.widget.ProgressBar) view).isIndeterminate()
                 && !name.endsWith("DancingProgressBar"))) return true;
@@ -956,7 +1004,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             return true;
         }
 
-        // Đặt vị trí ngay trước khung hình đầu tiên, nên trang không loé lên ở giữa màn hình.
+        // Position the page before its first frame to avoid flashing it in the center.
         private void enter() {
             enterPending = false;
             solidify();
@@ -968,8 +1016,8 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
 
         private Runnable opening;
 
-        // Trang mới dựng header và danh sách ngay trên luồng vẽ. Trượt cùng lúc thì đứng hình giữa chừng,
-        // nên giữ trang ở ngoài màn hình tới khi có hai khung liền nhau chạy mượt.
+        // Building a new header and list can stall the animation. Keep the page offscreen
+        // until two consecutive frames render smoothly.
         private void slideInWhenSettled() {
             long started = SystemClock.uptimeMillis();
             long[] last = {started};
@@ -988,7 +1036,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             view.postOnAnimation(opening);
         }
 
-        // Mỗi khung chỉ tiến tối đa MAX_STEP_MS: nếu app còn bận một nhịp thì trang chậm lại chứ không nhảy cóc.
+        // Limit each frame to MAX_STEP_MS so a busy frame slows the slide without a jump.
         private void slideIn(long start) {
             PathInterpolator curve = motionCurve();
             hold();
@@ -1019,8 +1067,8 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
 
         private boolean held;
 
-        // Trong lúc trượt: hoãn layout (dữ liệu playlist về giữa chừng không dựng lại danh sách ngay)
-        // và giữ trang trên một lớp GPU để mỗi khung chỉ việc dịch ảnh.
+        // Defer layout changes from incoming playlist data during the slide.
+        // Keep the page on a hardware layer so each frame only translates the image.
         private void hold() {
             if (held) return;
             held = true;
@@ -1035,7 +1083,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             if (view instanceof ViewGroup) ((ViewGroup) view).suppressLayout(false);
         }
 
-        /** Trang con nằm trong một trang đã gắn cử chỉ (pager) thì để trang ngoài xử lý. */
+        /** Let the outer page handle gestures for nested pages such as pager items. */
         private boolean nested() {
             for (Object p = view.getParent(); p instanceof View; p = ((View) p).getParent()) {
                 if (seen.containsKey(p)) return true;
@@ -1043,7 +1091,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             return false;
         }
 
-        /** Phủ màu theo giao diện sáng/tối của hệ thống tới khi nội dung trang hiện ra. */
+        /** Cover the page with a theme-appropriate color until the content appears. */
         private void coverWhileLoading() {
             boolean night = (android.content.res.Resources.getSystem().getConfiguration().uiMode
                     & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
@@ -1079,13 +1127,13 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
 
         private void update() {
             if (gesture || leaving || !view.isAttachedToWindow()) return;
-            // Đang trượt thì khỏi dò lại cả cây view ở mỗi khung hình.
+            // Avoid scanning the view tree on every frame during a slide.
             if (opening != null && callback != null) return;
             if (shouldHandle()) register(); else unregister();
         }
 
-        // Trang Compose đứng yên không vẽ lại khi cửa sổ lấy lại focus (menu vừa đóng) hay khi lớp
-        // phủ chuyển cảnh mờ đi, nên chỉ dựa vào onPreDraw thì có lúc không bao giờ gắn được cử chỉ.
+        // An idle Compose page may skip pre-draw after focus returns or an overlay fades.
+        // Recheck so gestures are registered even if the page never redraws.
         private final ViewTreeObserver.OnWindowFocusChangeListener focusChanged = focused -> {
             if (focused) recheckSoon();
         };
@@ -1108,15 +1156,15 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             }
         }
 
-        /** Trang đang nằm trên cùng và nhận được cử chỉ. Trình phát hay bảng khác che lên thì bỏ qua. */
+        /** Only the topmost page can receive gestures. Ignore pages hidden by the player or a sheet. */
         private boolean shouldHandle() {
             return view.isShown() && view.getWidth() > 0 && activity.hasWindowFocus()
                     && enabled(activity) && !nested() && !covered();
         }
 
         /**
-         * Trang bị che khi có view nằm trên nó (cùng cấp hoặc ở các cấp cha), đủ lớn và thực sự nhận
-         * chạm hoặc vẽ nền. Lớp phủ trong suốt (kính mờ, khung chứa rỗng) không được tính.
+         * A sufficiently large sibling above the page or an ancestor can intercept touches
+         * or draw an opaque background. Ignore transparent overlays and empty containers.
          */
         private boolean covered() {
             Rect page = new Rect();
@@ -1135,7 +1183,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             if (over.getVisibility() != View.VISIBLE || over.getAlpha() < 0.5f) return false;
             Rect area = new Rect();
             if (!over.getGlobalVisibleRect(area) || !area.intersect(page)) return false;
-            // Con không lớn hơn phần nhìn thấy của cha, nên nhánh nhỏ được bỏ qua luôn.
+            // Skip subtrees whose visible bounds are already too small to cover the page.
             if ((long) area.width() * area.height() < 0.7f * page.width() * page.height()) return false;
             Drawable background = over.getBackground();
             if (over.isClickable() || (background != null && background.getAlpha() > 127
@@ -1150,8 +1198,8 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         }
 
         /**
-         * Nút mũi tên được vẽ bằng Compose nên không có view riêng để gắn: nhận theo vị trí ở góc trên,
-         * phía đầu dòng, của thanh nổi (album, playlist) hoặc của trang Compose (cài đặt, nghệ sĩ).
+         * Compose back arrows have no separate view. Hit-test the top start corner
+         * of the floating toolbar or Compose page.
          */
         private boolean isArrow(Window window, float x, float y) {
             if (callback == null || gesture || leaving || activity.getWindow() != window
@@ -1230,7 +1278,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
 
         private float shown;
 
-        /** Tiến trình 0..1: trang trượt sang phải (dù vuốt từ cạnh nào), trang trước dịch vào và sáng dần. */
+        /** Slide right from either edge and fade in the previous page as progress increases. */
         private void apply(float progress) {
             shown = progress;
             view.setTranslationX(view.getWidth() * progress);
@@ -1266,7 +1314,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             coverPreviousPage();
             hidePrevious();
             activity.onBackPressed();
-            // App không đóng trang (ví dụ còn bảng khác chặn) thì hiện lại, tránh màn hình trống.
+            // Restore the page if the app handled back without closing it, for example by dismissing a sheet.
             view.postDelayed(() -> {
                 if (!view.isAttachedToWindow()) return;
                 leaving = false;
@@ -1275,7 +1323,7 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             }, 600);
         }
 
-        /** Giữ ảnh trang trước trên màn hình tới khi app dựng lại xong, rồi mờ dần: hết nháy. */
+        /** Fade out the snapshot after the previous page has had time to rebuild. */
         private void coverPreviousPage() {
             if (previous == null || !(view.getParent() instanceof ViewGroup)) return;
             ViewGroup host = (ViewGroup) view.getParent();
@@ -1303,8 +1351,8 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
         private boolean solid;
 
         /**
-         * Nhiều trang (cài đặt, trang biên tập...) không tự vẽ nền mà dựa vào nền cửa sổ. Khi trang
-         * thu nhỏ trên ảnh trang trước, hai trang sẽ chồng chữ lên nhau, nên lót tạm một nền đặc.
+         * Some pages rely on the window background. Temporarily give them an opaque
+         * background to keep their text from overlapping the previous page during the slide.
          */
         private void solidify() {
             if (solid) return;
@@ -1331,13 +1379,13 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
             solid = false;
         }
 
-        /** Đặt ảnh trang trước làm nền khung chứa: vuốt tới đâu thấy trang trước tới đó. */
+        /** Reveal the previous page through the parent background as the gesture progresses. */
         private void showPrevious() {
             if (backdrop != null || dimmed || !(view.getParent() instanceof ViewGroup)) return;
             View decor = activity.getWindow().getDecorView();
             if (previous == null || previous.getWidth() != decor.getWidth()
                     || previous.getHeight() != decor.getHeight()) {
-                // Không có ảnh trang trước: lót nền sẫm hơn để chuyển động vẫn nhìn thấy được.
+                // Use a darker background to keep the motion visible without a snapshot.
                 container = (ViewGroup) view.getParent();
                 oldBackground = container.getBackground();
                 int color = surfaceColor(activity, view);
@@ -1385,5 +1433,12 @@ public final class PredictiveBack implements Application.ActivityLifecycleCallba
     @Override public void onActivityPaused(Activity activity) {}
     @Override public void onActivityStopped(Activity activity) {}
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
-    @Override public void onActivityDestroyed(Activity activity) {}
+    @Override public void onActivityDestroyed(Activity activity) {
+        Window window = activity.getWindow();
+        wrapped.remove(window);
+        if (current.get() == activity) current.clear();
+        WeakReference<PlayerBack> reference = players.remove(window);
+        PlayerBack player = reference == null ? null : reference.get();
+        if (player != null) player.dispose(activity);
+    }
 }

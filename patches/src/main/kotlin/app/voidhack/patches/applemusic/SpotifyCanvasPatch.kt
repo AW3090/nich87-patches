@@ -19,7 +19,7 @@ val spotifyCanvasPatch = bytecodePatch(
 ) {
     compatibleWith(appleMusicCompatibility)
     extendWith("extensions/extension.mpe")
-    dependsOn(appleMusicSettingsPatch, appleMusicLibraryBindings, lyricsSettingsPatch)
+    dependsOn(appleMusicSettingsPatch, appleMusicLibraryBindings)
 
     execute {
         var hooks = 0

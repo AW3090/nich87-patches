@@ -3,27 +3,68 @@ package app.voidhack.extension.applemusic.library;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Lời TTML chính thức của Apple Music, lấy bằng phiên đăng nhập sẵn có trong app. */
+/** Looks up official TTML and song metadata through Apple Music. */
 public final class AppleLyricsSource {
     private static final String BASE = "https://amp-api.music.apple.com/v1/catalog/";
     private static volatile String storefront;
 
+    private static final Pattern CATALOG_ID = Pattern.compile("[1-9][0-9]{0,18}");
+    private static final Pattern CREDIT_SEPARATOR = Pattern.compile(
+            "\\s*(?:[&,;]|\\s+(?:feat(?:uring)?|ft|with|x)\\.?\\s+|\\((?:feat(?:uring)?|ft|with)\\.?\\s+)\\s*");
+
     private AppleLyricsSource() {}
 
-    /** Trả về chuỗi rỗng khi Apple Music không có lời cho bài này. */
+    public static boolean isCatalogId(String mediaId) {
+        return mediaId != null && CATALOG_ID.matcher(mediaId).matches();
+    }
+
+    public static String recordingKey(String mediaId, String title, String artist, long durationMs) {
+        return (mediaId == null ? "" : mediaId) + "\n" + title + "\n" + artist + "\n" + durationMs;
+    }
+
+    private static String normalize(String value) {
+        return Normalizer.normalize(value, Normalizer.Form.NFKC).trim()
+                .toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+    }
+
+    public static boolean sameTitle(String expected, String candidate) {
+        String title = normalize(expected);
+        return !title.isEmpty() && title.equals(normalize(candidate));
+    }
+
+    // Compare whole artist names. A shared word in two unrelated names is insufficient.
+    public static boolean sameArtist(String expected, String candidate) {
+        String left = normalize(expected), right = normalize(candidate);
+        if (left.isEmpty() || right.isEmpty()) return false;
+        if (left.equals(right)) return true;
+        String[] a = CREDIT_SEPARATOR.split(left);
+        String[] b = CREDIT_SEPARATOR.split(right);
+        if (a.length == 0 || b.length == 0 || a[0].isEmpty() || !a[0].equals(b[0])) return false;
+        if (a.length == 1 || b.length == 1) return true;
+        if (a.length != b.length) return false;
+        for (int i = 1; i < a.length; i++) {
+            if (!a[i].replaceFirst("\\)$", "").equals(b[i].replaceFirst("\\)$", ""))) return false;
+        }
+        return true;
+    }
+
+    /** Returns an empty string if Apple Music has no lyrics for the song. */
     public static String fetch(String mediaId, String title, String artist, long durationMs)
             throws IOException, JSONException {
         UnavailableCatalog catalog = new UnavailableCatalog(new AtomicBoolean());
         if (storefront == null) storefront = catalog.resolveStorefront().storefront;
-        String id = mediaId != null && mediaId.matches("[1-9][0-9]{0,18}")
+        String id = isCatalogId(mediaId)
             ? mediaId : search(catalog, title, artist, durationMs);
         if (id == null) return "";
-        // syllable-lyrics có mốc từng chữ, lyrics chỉ có mốc từng dòng.
+        // Prefer word timing and fall back to line timing.
         for (String kind : new String[]{"syllable-lyrics", "lyrics"}) {
             try {
                 JSONArray data = get(catalog, BASE + storefront + "/songs/" + id + "/" + kind).optJSONArray("data");
@@ -38,12 +79,12 @@ public final class AppleLyricsSource {
         return "";
     }
 
-    /** Album của bài có Animated art không; null nếu không xác định được bài. */
+    /** Returns null if the song cannot be identified. */
     public static Boolean hasAnimatedArt(String mediaId, String title, String artist, long durationMs)
             throws IOException, JSONException {
         UnavailableCatalog catalog = new UnavailableCatalog(new AtomicBoolean());
         if (storefront == null) storefront = catalog.resolveStorefront().storefront;
-        String id = mediaId != null && mediaId.matches("[1-9][0-9]{0,18}")
+        String id = isCatalogId(mediaId)
             ? mediaId : search(catalog, title, artist, durationMs);
         if (id == null) return null;
         JSONObject root = get(catalog, BASE + storefront + "/songs/" + id + "?include=albums&extend=editorialVideo");
@@ -58,12 +99,12 @@ public final class AppleLyricsSource {
         return false;
     }
 
-    /** Phân tích âm thanh của Apple (bpm, key, beats); null nếu Apple không có cho bài này. */
+    /** Returns Apple's BPM, key and beat data, or null if unavailable. */
     public static JSONObject analysis(String mediaId, String title, String artist, long durationMs)
             throws IOException, JSONException {
         UnavailableCatalog catalog = new UnavailableCatalog(new AtomicBoolean());
         if (storefront == null) storefront = catalog.resolveStorefront().storefront;
-        String id = mediaId != null && mediaId.matches("[1-9][0-9]{0,18}")
+        String id = isCatalogId(mediaId)
             ? mediaId : search(catalog, title, artist, durationMs);
         if (id == null) return null;
         JSONObject root;
@@ -84,7 +125,7 @@ public final class AppleLyricsSource {
         return data == null ? null : data.optJSONObject(0);
     }
 
-    // Chỉ nhận kết quả trùng tên và lệch không quá 3 giây, tránh lấy nhầm lời.
+    // Require matching credits and a duration within three seconds.
     private static String search(UnavailableCatalog catalog, String title, String artist, long durationMs)
             throws IOException, JSONException {
         if (durationMs <= 0) return null;
@@ -93,7 +134,9 @@ public final class AppleLyricsSource {
         for (UnavailableModels.ReplacementOption option : UnavailableCatalog.parseSearchResponse(root, false)) {
             JSONObject item = find(root, option.catalogId);
             JSONObject a = item == null ? null : item.optJSONObject("attributes");
-            if (a != null && a.optString("name").equalsIgnoreCase(title)
+            if (a != null && sameTitle(title, a.optString("name"))
+                    && sameArtist(artist, a.optString("artistName"))
+                    && a.optLong("durationInMillis") > 0
                     && Math.abs(a.optLong("durationInMillis") - durationMs) <= 3000) return option.catalogId;
         }
         return null;

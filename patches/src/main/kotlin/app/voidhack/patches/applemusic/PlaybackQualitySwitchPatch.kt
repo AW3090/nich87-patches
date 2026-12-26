@@ -37,9 +37,8 @@ private const val EXO = "Lcom/google/android/exoplayer2/ExoPlayer;"
 private const val EXO_PLAYER_API = "Lcom/google/android/exoplayer2/Player;"
 private const val QUEUE = "Lcom/apple/android/music/playback/queue/PlaybackQueueManager;"
 private const val QUEUE_UPDATE = "Lcom/apple/android/music/playback/queue/PlaybackQueueUpdate;"
-private const val READ_MODE = "$SWITCH->mode()I"
-// Mode dùng để ép chất lượng: trả về mặc định khi đang dùng dữ liệu di động.
 private const val FORMAT = "Lcom/google/android/exoplayer2/Format;"
+// Runtime playback honors the native quality settings on cellular.
 private const val QUALITY_MODE = "$SWITCH->qualityMode()I"
 private const val APPLY_MODE = "$EXO_PLAYER->voidhackApplyQualityModeIfNeeded()Z"
 private const val MODE_BEST_QUALITY = 1
@@ -170,7 +169,7 @@ val playbackQualitySwitchPatch = bytecodePatch(
             registers = 3,
             accessFlags = AccessFlags.PRIVATE.value or AccessFlags.STATIC.value,
             body = """
-                invoke-static {}, $READ_MODE
+                invoke-static {}, $QUALITY_MODE
                 move-result v0
                 if-eqz v0, :native
                 const/4 v1, $MODE_ATMOS
@@ -224,7 +223,7 @@ val playbackQualitySwitchPatch = bytecodePatch(
             return v0
         """)
 
-        // Giảm mẫu: predicate chọn luồng ALAC bỏ qua các luồng vượt khả năng của thiết bị đầu ra.
+        // Skip ALAC variants that exceed the output sample rate when downsampling is enabled.
         val losslessFilter = mutableClassDefBy(TRACK_SELECTOR).methods.single {
             it.name == "lambda\$getLosslessAdaptiveVariants\$3" && it.parameterTypes == listOf("Z", FORMAT)
         }
@@ -252,7 +251,7 @@ val playbackQualitySwitchPatch = bytecodePatch(
         ExoPreparePlayer.method.addInstructions(
             0,
             """
-                invoke-static {}, $READ_MODE
+                invoke-static {}, $QUALITY_MODE
                 move-result v0
                 move-object/from16 v1, p0
                 iput v0, v1, $preparedMode
@@ -278,7 +277,7 @@ val playbackQualitySwitchPatch = bytecodePatch(
             accessFlags = AccessFlags.PRIVATE.value,
             body = """
                 iget v0, p0, $preparedMode
-                invoke-static {}, $READ_MODE
+                invoke-static {}, $QUALITY_MODE
                 move-result v1
                 if-eq v0, v1, :unchanged
                 iget v0, p0, $EXO_PLAYER->playbackState:I
@@ -387,7 +386,7 @@ private fun BytecodePatchContext.installDownloadFallback() {
         body = """
             iget v0, p0, $downloadMode
             if-nez v0, :native
-            invoke-static {}, $READ_MODE
+            invoke-static {}, $QUALITY_MODE
             move-result v0
             if-eqz v0, :native
             const/4 v0, 0x7

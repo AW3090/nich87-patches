@@ -1,6 +1,5 @@
 package app.voidhack.extension.applemusic.immersive;
 
-import app.voidhack.extension.applemusic.appearance.AppleToggle;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -108,11 +107,14 @@ public final class ImmersiveSettings {
         private void divide(LinearLayout group) { group.addView(separator(), sepParams()); }
 
         private void toggle(LinearLayout group, String name, String key, boolean checked) {
-            AppleToggle control = addSwitchRow(group, label(name), label(name + "_description"), checked, value -> {
+            Switch control = addSwitchRow(group, label(name), label(name + "_description"), checked, value -> {
                 if (!active.getAsBoolean()) { dialog.dismiss(); return; }
                 prefs.store.edit().putBoolean(key, value).apply();
                 if (key.equals("artwork")) showStyles(value, prefs.store.getBoolean("crop", false));
             });
+            control.setTrackTintList(new ColorStateList(
+                    new int[][]{{android.R.attr.state_checked}, {}},
+                    new int[]{(accent & 0x00FFFFFF) | 0x70000000, (systemGray & 0x00FFFFFF) | 0x50000000}));
         }
 
         private void showStyles(boolean enabled, boolean crop) {

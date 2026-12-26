@@ -7,13 +7,18 @@ import android.os.LocaleList;
 
 import java.util.Locale;
 
-final class LibraryStrings {
+public final class LibraryStrings {
     private LibraryStrings() {}
+
+    public static boolean isJapanese(Context context) {
+        Locale primary = context == null ? null : context.getResources().getConfiguration().getLocales().get(0);
+        if (primary == null) primary = Locale.getDefault();
+        return "ja".equalsIgnoreCase(primary.getLanguage());
+    }
 
     private static Resources resources(Context context) {
         Configuration configuration = new Configuration(context.getResources().getConfiguration());
-        Locale primary = configuration.getLocales().get(0);
-        configuration.setLocales(new LocaleList("ja".equals(primary.getLanguage()) ? Locale.JAPANESE : Locale.ENGLISH));
+        configuration.setLocales(new LocaleList(isJapanese(context) ? Locale.JAPANESE : Locale.ENGLISH));
         return context.createConfigurationContext(configuration).getResources();
     }
 

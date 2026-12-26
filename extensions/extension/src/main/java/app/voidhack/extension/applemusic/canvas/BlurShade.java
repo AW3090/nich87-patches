@@ -11,7 +11,7 @@ import android.graphics.Rect;
 import android.graphics.Shader;
 import android.view.View;
 
-/** Nửa dưới làm mờ: chụp khung hình thu nhỏ của video, làm nhoè rồi phóng to lại. */
+/** Blurs the lower part of the video using a downsampled frame. */
 final class BlurShade extends View {
     private final CanvasView video;
     private final Paint image = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -22,7 +22,7 @@ final class BlurShade extends View {
     private volatile boolean frozen;
     private boolean drawn;
 
-    /** Đứng yên ở khung hình hiện tại: không đọc lại video khi đang kéo hoặc chuyển cảnh. */
+    /** Avoid reading new frames during drags and transitions. */
     void setFrozen(boolean on) {
         frozen = on;
     }
@@ -30,7 +30,7 @@ final class BlurShade extends View {
     BlurShade(Context c, CanvasView video) {
         super(c);
         this.video = video;
-        // Vẽ lại mỗi khi video có khung mới, nên lớp mờ chạy đúng tốc độ của Canvas.
+        // Update the blur at the same rate as the video.
         video.onFrame = () -> {
             if (!frozen) invalidate();
         };
@@ -43,15 +43,15 @@ final class BlurShade extends View {
         frame = Bitmap.createBitmap(w / 20, h / 20, Bitmap.Config.ARGB_8888);
         pixels = new int[frame.getWidth() * frame.getHeight()];
         temp = new int[pixels.length];
-        // Trong suốt ở phần trên, mờ hẳn từ khoảng 66% chiều cao.
+        // Fade from transparent to fully blurred at two thirds of the height.
         mask.setShader(new LinearGradient(0, h * 0.48f, 0, h * 0.66f, 0x00000000, 0xFF000000, Shader.TileMode.CLAMP));
     }
 
     @Override protected void onDraw(Canvas canvas) {
         if (frame == null) return;
-        // Đã mờ hẳn thì không vẽ, đỡ tốn pin.
+        // Skip drawing when the blur is invisible.
         if (video.playing && getAlpha() > 0f) {
-            // Đang đóng băng thì vẽ lại khung đã làm mờ gần nhất, không đọc video nữa.
+            // Reuse the last blurred frame while frozen.
             if (!frozen || !drawn) {
                 video.getBitmap(frame);
                 blur();

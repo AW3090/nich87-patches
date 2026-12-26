@@ -37,7 +37,7 @@ public final class HeadphoneBinaural {
     }
 
     public static Map<?, ?> cachedVariants(long catalogId, Map<?, ?> variants, boolean preferBinaural) {
-        boolean requireAtmos = PlaybackQualitySwitch.mode() == PlaybackQualitySwitch.ATMOS
+        boolean requireAtmos = PlaybackQualitySwitch.qualityMode() == PlaybackQualitySwitch.ATMOS
                 && PlaybackQualitySwitch.isDolbyAtmosAvailable();
         boolean hasBinaural = false;
         Map<Object, Object> matching = null;
@@ -59,7 +59,7 @@ public final class HeadphoneBinaural {
     }
 
     public static boolean preferForOutput(Context context) {
-        int mode = PlaybackQualitySwitch.mode();
+        int mode = PlaybackQualitySwitch.qualityMode();
         if (mode == PlaybackQualitySwitch.BINAURAL) return true;
         if (mode != PlaybackQualitySwitch.DEFAULT || !AudioQualityFeatures.automaticBinaural()
                 || Build.VERSION.SDK_INT < 33) {

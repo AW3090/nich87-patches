@@ -26,8 +26,6 @@ import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
-import android.window.OnBackInvokedCallback;
-import android.window.OnBackInvokedDispatcher;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewParent;
@@ -39,7 +37,7 @@ import java.lang.reflect.Proxy;
 import java.util.WeakHashMap;
 import java.util.Objects;
 
-/** Vuốt ngang để chuyển bài, và làm mờ trình phát khi kéo xuống. */
+/** Handles track swipes and fades the player during downward drags. */
 final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
     static WeakReference<MediaSession> session = new WeakReference<>(null);
     static CanvasStage stage;
@@ -47,16 +45,17 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
 
     private final WeakReference<Activity> activity;
     private float startX, startY, lastAlpha = 1f;
-    /** Quãng ngón tay đã đi lúc nhận ra cú vuốt, để chữ không nhảy một đoạn. */
+    /** Subtract the distance already traveled when the swipe starts to avoid a jump. */
     private float grab;
     private VelocityTracker speed;
     private Runnable pendingSkip;
-    private OnBackInvokedCallback plainBack;
     private boolean candidate, swiping;
     private View moving, sheet;
     private final List<View> handles = new ArrayList<>();
     private static final long HOLD_MS = 350, TICK_MS = 350;
-    private Window.Callback app;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final View[] armed = new View[2];
+    private Window.Callback app, wrapper;
     private boolean holding;
     private int side, ticks;
     private long target, seekFrom;
@@ -66,17 +65,18 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
     private final Runnable tick = this::seek;
     private final TitleBlock titles = new TitleBlock();
     private final SwipeText words = new SwipeText();
-    /** Đang vuốt trên mini player; khác null thì cú vuốt không đụng tới ảnh bìa và Canvas. */
+    /** Mini-player swipes leave the artwork and Canvas alone. */
     private View mini;
     private boolean miniCandidate;
     private long nextSearch;
-    /** Đang chờ bài mới phát: CanvasController không được thay hay gỡ Canvas cũ. */
-    static boolean holdCanvas;
+    /** Keep the old Canvas until the next song starts. */
+    private static PlayerGestures holder;
+
     private static final long ART_TIMEOUT_MS = 8000;
-    /** Ảnh bìa cũ đứng yên che ảnh mới cho tới khi bài mới phát. */
+    /** Cover the new artwork with the previous frame until playback starts. */
     private ImageView frozen;
     private int frozenRequest, frozenCardX, frozenCardY;
-    /** Đã nhả tay chuyển bài: bản chụp được phép hiện. */
+    /** Show the snapshot only after the user releases the swipe. */
     private boolean coverWanted;
     static int enterFrom;
     static long enterAt;
@@ -84,11 +84,25 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
     private final Runnable buttonHold = this::fireButtonHold;
     private int heldSide;
     private long nextButtonSearch, downAt;
-    /** Dừng việc chờ màn hình đổi sang bài mới. */
+    /** Cancels the wait for the new track to appear. */
     private Runnable pendingEnter;
     private static final long ENTER_TIMEOUT_MS = 1500, ART_GRACE_MS = 80, PREVIOUS_GAP_MS = 40;
     private static final long OUT_MS = 100, IN_MS = 160;
     private static final long RESTART_LIMIT_MS = 2500;
+
+    static boolean holdingCanvas() {
+        return holder != null;
+    }
+
+    static void releaseHold(Activity owner) {
+        if (holder != null && holder.activity.get() == owner) holder.releaseHold();
+    }
+
+    private void releaseHold() {
+        if (holder != this) return;
+        holder = null;
+        CanvasController.holdReleased();
+    }
 
     static void install(Activity a) {
         if (INSTALLED.containsKey(a)) return;
@@ -98,13 +112,13 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         Window window = a.getWindow();
         Window.Callback original = window.getCallback();
         g.app = original;
-        window.setCallback((Window.Callback) Proxy.newProxyInstance(Window.Callback.class.getClassLoader(),
+        g.wrapper = (Window.Callback) Proxy.newProxyInstance(Window.Callback.class.getClassLoader(),
             new Class<?>[] {Window.Callback.class}, (self, method, args) -> {
-                if (method.getName().equals("dispatchTouchEvent")) {
+                if (g.activity.get() != null && method.getName().equals("dispatchTouchEvent")) {
                     MotionEvent event = (MotionEvent) args[0];
                     boolean started = !g.swiping && !g.holding;
                     if (g.swipe(event)) {
-                        // Báo cho app huỷ thao tác đang dở khi đã nhận ra cú vuốt ngang.
+                        // Cancel the app's gesture once a horizontal swipe takes over.
                         if (started) {
                             MotionEvent cancel = MotionEvent.obtain(event);
                             cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -115,7 +129,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
                         return true;
                     }
                     if (stage != null && stage.touched(event)) return true;
-                    // Canvas vừa nhận ra cú kéo xuống: trả lại cú chạm đầu để app kéo được trình phát.
+                    // Replay the first touch so the app receives the entire downward drag.
                     MotionEvent held = stage == null ? null : stage.takeHeld();
                     if (held != null) {
                         original.dispatchTouchEvent(held);
@@ -127,7 +141,47 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
                 } catch (InvocationTargetException e) {
                     throw e.getCause();
                 }
-            }));
+            });
+        window.setCallback(g.wrapper);
+    }
+
+    static void detach(Activity a) {
+        PlayerGestures gestures = INSTALLED.remove(a);
+        if (gestures != null) gestures.dispose(a);
+    }
+
+    private void dispose(Activity a) {
+        activity.clear();
+        Window window = a.getWindow();
+        View decor = window.getDecorView();
+        ViewTreeObserver observer = decor.getViewTreeObserver();
+        if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+        if (window.getCallback() == wrapper) window.setCallback(app);
+        app = wrapper = null;
+        for (int i = 0; i < armed.length; i++) {
+            if (armed[i] != null) armed[i].setOnTouchListener(null);
+            armed[i] = null;
+        }
+        handler.removeCallbacksAndMessages(null);
+        pendingSkip = null;
+        if (pendingEnter != null) pendingEnter.run();
+        pendingEnter = null;
+        releaseHold();
+        dropFrozen();
+        words.release();
+        titles.release();
+        if (speed != null) speed.recycle();
+        speed = null;
+        holding = false;
+        if (badge != null) {
+            badge.animate().cancel();
+            if (badge.getParent() instanceof ViewGroup) ((ViewGroup) badge.getParent()).removeView(badge);
+            badge = null;
+        }
+        if (sheet != null) sheet.setAlpha(1f);
+        for (View handle : handles) handle.setTranslationY(0f);
+        handles.clear();
+        moving = sheet = mini = null;
     }
 
     private PlayerGestures(Activity a) {
@@ -139,7 +193,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         return id == 0 ? null : a.findViewById(id);
     }
 
-    // 0 là trình phát mở hết, càng lớn là càng kéo xuống sâu.
+    // Zero means fully expanded. The fraction increases as the player moves down.
     private static float pulled(View root) {
         int[] at = new int[2];
         root.getLocationOnScreen(at);
@@ -148,12 +202,12 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
 
     private boolean inArtworkArea(Activity a, MotionEvent e) {
         if (session.get() == null) return false;
-        // Canvas đang tràn màn hình và trình phát đã ẩn: cho vuốt ở bất kỳ đâu trên màn hình.
+        // Accept swipes anywhere on a full-screen Canvas with hidden controls.
         if (stage != null && stage.isHiddenPlaying()) return true;
         View root = find(a, "player_root"), artwork = find(a, "artwork_container");
         if (root == null || artwork == null || !artwork.isShown() || pulled(root) > 0.02f) return false;
-        // id "title" có ở rất nhiều màn hình (playlist, thư viện phía sau trình phát),
-        // nên chỉ tìm trong trình phát và chỉ tin khi nó nằm dưới giữa ảnh bìa.
+        // Many screens behind the player reuse the title ID.
+        // Only trust a player title below the midpoint of its artwork.
         int[] art = new int[2];
         artwork.getLocationOnScreen(art);
         float bottom = art[1] + artwork.getHeight();
@@ -171,7 +225,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         return container == null ? null : onScreen(container, id(a, name));
     }
 
-    // Mini player đang hiện (trình phát đã thu nhỏ) và ngón tay đặt trên nó.
+    // Return the visible mini-player under the finger.
     private View miniPlayerAt(Activity a, float x, float y) {
         if (session.get() == null) return null;
         View root = find(a, "player_root");
@@ -205,7 +259,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         return x >= top[0] - pad && x < right && y >= top[1] - pad && y < bottom[1] + subtitle.getHeight() + pad;
     }
 
-    // Tên bài trước/sau lấy từ hàng đợi của phiên phát; không chắc đúng chỗ thì không đoán.
+    // Preview adjacent tracks only if the queue position matches the current track.
     private void previewNeighbours() {
         MediaSession current = session.get();
         if (current == null) return;
@@ -228,7 +282,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         return new String[] {title == null ? "" : title.toString(), artist == null ? "" : artist.toString()};
     }
 
-    // Nền "selector" của app tạo khung trắng quanh tên bài và nghệ sĩ khi nhấn hoặc nhấn giữ.
+    // Remove the white selection border on the title and artist when pressed.
     private void clearPressHighlight(Activity a) {
         View container = find(a, "player_container");
         if (container == null) return;
@@ -252,7 +306,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
     private void captureSongText(Activity a) {
         View container = find(a, "player_container");
         if (container == null) return;
-        // Trả dòng gốc về trước khi hiệu ứng vuốt ghi nhớ độ hiện của chúng.
+        // Restore the original labels before recording their opacity.
         titles.stopRuns();
         words.capture(container.findViewById(id(a, "player_action_buttons")),
                 container.findViewById(id(a, "title")), container.findViewById(id(a, "subtitle")));
@@ -279,40 +333,40 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
                 startY = e.getRawY();
                 downAt = e.getEventTime();
                 swiping = false;
-                decor.removeCallbacks(hold);
+                handler.removeCallbacks(hold);
                 lyricTap = TitleBlock.onLyric(startX, startY);
                 lyricsButtonTap = overLyricsButton(a, startX, startY);
                 boolean inside = inArtworkArea(a, e);
                 mini = inside ? null : miniPlayerAt(a, startX, startY);
                 miniCandidate = mini != null;
-                // Vuốt ngay trên tên bài hoặc nghệ sĩ cũng chuyển bài.
+                // Allow track swipes on the title and artist too.
                 candidate = inside || miniCandidate || onTitle(a, startX, startY);
                 side = startX < decor.getWidth() * 0.25f ? -1 : startX > decor.getWidth() * 0.75f ? 1 : 0;
                 MediaSession atDown = session.get();
                 PlaybackState stateAtDown = atDown == null ? null : atDown.getController().getPlaybackState();
                 long actions = stateAtDown == null ? 0L : stateAtDown.getActions();
-                // Phiên phát có lúc chưa công bố quyền chuyển bài (hay gặp với nhạc đã tải),
-                // nên nút của app còn bật thì vẫn cho vuốt.
+                // The session may omit skip actions for downloaded songs.
+                // Honor the app's enabled buttons in that case.
                 nextAllowed = actions == 0L || (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0
                         || enabled(a, "next_fast_forward");
                 prevAllowed = actions == 0L || (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0
                         || enabled(a, "previous_rewind");
                 if (inside && side != 0 && CanvasSettings.preferences(a).getBoolean("hold_seek", true)) {
-                    decor.postDelayed(hold, HOLD_MS);
+                    handler.postDelayed(hold, HOLD_MS);
                 }
                 return false;
             case MotionEvent.ACTION_POINTER_DOWN:
                 candidate = false;
-                decor.removeCallbacks(hold);
+                handler.removeCallbacks(hold);
                 return swiping;
             case MotionEvent.ACTION_MOVE:
-                if (Math.hypot(dx, dy) > ViewConfiguration.get(a).getScaledTouchSlop()) decor.removeCallbacks(hold);
+                if (Math.hypot(dx, dy) > ViewConfiguration.get(a).getScaledTouchSlop()) handler.removeCallbacks(hold);
                 if (candidate && !swiping) {
                     int slop = ViewConfiguration.get(a).getScaledTouchSlop();
                     if (Math.abs(dy) > slop * 1.5f && Math.abs(dy) > Math.abs(dx)) candidate = false;
                     else if (Math.abs(dx) > slop * (miniCandidate ? 1.5f : 2f) && Math.abs(dx) > Math.abs(dy) * 1.5f
-                            // Đã ở cuối/đầu playlist (nút chuyển bài tương ứng đã xám) thì không
-                            // cho vuốt theo hướng đó nữa, trả cú chạm lại cho app.
+                            // At the end of the queue, pass gestures in the disabled direction
+                            // back to the app.
                             && (dx < 0 ? nextAllowed : prevAllowed)) {
                         swiping = true;
                         grab = dx;
@@ -334,13 +388,18 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
                 return swiping;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                decor.removeCallbacks(hold);
+                handler.removeCallbacks(hold);
                 if (lyricsButtonTap) {
                     lyricsButtonTap = false;
                     if (e.getActionMasked() == MotionEvent.ACTION_UP && e.getEventTime() - e.getDownTime() < 500
                             && Math.hypot(dx, dy) <= ViewConfiguration.get(a).getScaledTouchSlop()) {
-                        // Canvas thu nhỏ vào ảnh bìa trước, rồi mới mở tab lời.
-                        decor.post(() -> stage.shrinkThen(() -> openLyrics(a)));
+                        // Shrink Canvas into the cover before opening lyrics.
+                        CanvasStage captured = stage;
+                        handler.post(() -> {
+                            if (captured != null && captured == stage && captured.canShrink())
+                                captured.shrinkThen(() -> openLyrics(a));
+                            else openLyrics(a);
+                        });
                         return true;
                     }
                 }
@@ -348,18 +407,18 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
                     lyricTap = false;
                     if (e.getActionMasked() == MotionEvent.ACTION_UP && e.getEventTime() - e.getDownTime() < 500
                             && Math.hypot(dx, dy) <= ViewConfiguration.get(a).getScaledTouchSlop()) {
-                        // Nuốt cú chạm này (app nhận lệnh huỷ) rồi mới chạm vào nút lời.
-                        decor.post(() -> openLyrics(a));
+                        // Cancel the original gesture before clicking the lyrics button.
+                        handler.post(() -> openLyrics(a));
                         return true;
                     }
                 }
                 if (!swiping) return false;
                 MediaSession current = session.get();
-                // Mini player nhỏ nên chỉ cần vuốt một quãng ngắn.
+                // Require less distance on the smaller mini-player.
                 float needed = miniCandidate ? 48 * a.getResources().getDisplayMetrics().density
                         : a.getWindow().getDecorView().getWidth() * 0.2f;
                 float density = a.getResources().getDisplayMetrics().density;
-                // Cú hất nhanh nhưng ngắn cũng tính là chuyển bài.
+                // A short, fast flick also changes tracks.
                 boolean fling = e.getEventTime() - downAt < 250 && Math.abs(dx) > 40 * density;
                 if (e.getActionMasked() == MotionEvent.ACTION_UP && current != null
                         && (Math.abs(dx) > needed || fling)) {
@@ -376,7 +435,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         }
     }
 
-    // Chạm đúng nút lời đang nhìn thấy khi Canvas đang tràn màn hình.
+    // Test the visible lyrics button while Canvas fills the screen.
     private boolean overLyricsButton(Activity a, float x, float y) {
         if (stage == null || !stage.canShrink()) return false;
         View button = onScreen(a.getWindow().getDecorView(), id(a, "player_lyrics"));
@@ -388,26 +447,27 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
             && y >= at[1] - pad && y < at[1] + button.getHeight() + pad;
     }
 
-    // Bấm nút lời của màn hình Now Playing (player_lyrics, không phải lyrics_button của mini player).
+    // Click the Now Playing lyrics button, distinct from the mini-player button.
     private void openLyrics(Activity a) {
+        if (activity.get() != a || a.isDestroyed() || a.isFinishing()) return;
         View button = onScreen(a.getWindow().getDecorView(), id(a, "player_lyrics"));
         if (button == null) {
-            report(a, "no player_lyrics");
+            report(a, "lyrics_unavailable");
             return;
         }
-        if (!button.performClick()) report(a, "no click listener");
+        if (!button.performClick()) report(a, "lyrics_failed");
     }
 
-    private static void report(Activity a, String what) {
-        android.util.Log.w("Canvas", "open lyrics failed: " + what);
-        android.widget.Toast.makeText(a, "Canvas lyrics: " + what, android.widget.Toast.LENGTH_LONG).show();
+    private static void report(Activity a, String key) {
+        android.util.Log.w("Canvas", "open lyrics failed: " + key);
+        android.widget.Toast.makeText(a, CanvasText.get(a, key), android.widget.Toast.LENGTH_LONG).show();
     }
 
     private static int id(Activity a, String name) {
         return Ids.of(a, name);
     }
 
-    // Có thể có nhiều nút cùng id, chỉ lấy nút thật sự nằm trong màn hình.
+    // Several views may share the ID. Only use one that is visible on screen.
     private static View onScreen(View view, int id) {
         if (id != 0 && view.getId() == id && view.isShown() && view.getGlobalVisibleRect(new Rect()))
             return view;
@@ -424,7 +484,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
     private void startSeek() {
         Activity a = activity.get();
         MediaSession current = session.get();
-        if (a == null || current == null || swiping) return;
+        if (a == null || current == null || swiping || holding) return;
         PlaybackState state = current.getController().getPlaybackState();
         if (state == null) return;
         target = state.getPosition();
@@ -433,7 +493,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         holding = true;
         candidate = false;
         ticks = 0;
-        // Huỷ thao tác đang dở của app để không bật menu nhấn giữ.
+        // Cancel the app's gesture to prevent its long-press menu from opening.
         long now = SystemClock.uptimeMillis();
         MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, startX, startY, 0);
         app.dispatchTouchEvent(cancel);
@@ -453,7 +513,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         seek();
     }
 
-    // Càng giữ lâu tua càng nhanh: 5 giây mỗi nhịp, sau đó 10 giây.
+    // Seek five seconds per tick at first, then ten.
     private void seek() {
         MediaSession current = session.get();
         if (!holding || current == null || badge == null) return;
@@ -463,24 +523,24 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         target = Math.max(0, target + side * (ticks++ < 6 ? 5000 : 10000));
         if (length > 0) target = Math.min(target, Math.max(0, length - 1000));
         current.getController().getTransportControls().seekTo(target);
-        // Rung nhẹ mỗi nhịp; chạm đầu hoặc cuối bài thì thôi.
+        // Give light feedback on each tick until the beginning or end of the song.
         if (ticks > 1 && target != before) badge.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);
         badge.show(Math.round(Math.abs(target - seekFrom) / 1000.0));
-        badge.postDelayed(tick, TICK_MS);
+        handler.postDelayed(tick, TICK_MS);
     }
 
     private void stopSeek() {
         holding = false;
         if (badge == null) return;
         SeekBadge gone = badge;
-        badge = null;
-        gone.removeCallbacks(tick);
+        handler.removeCallbacks(tick);
         gone.animate().alpha(0f).setDuration(220).withEndAction(() -> {
+            if (badge == gone) badge = null;
             if (gone.getParent() != null) ((ViewGroup) gone.getParent()).removeView(gone);
         });
     }
 
-    // Chỉ chữ trượt ngay; ảnh bìa và Canvas cũ đứng yên tới khi bài mới phát mới trượt.
+    // Move the text first. Keep the artwork and Canvas still until playback starts.
     private void change(Activity a, MediaSession current, boolean next) {
         View decor = a.getWindow().getDecorView();
         int width = decor.getWidth();
@@ -492,13 +552,13 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         if (speed != null) {
             speed.computeCurrentVelocity(1000);
             velocity = speed.getXVelocity();
-            // Ngón tay đang đi ngược hướng chuyển thì không lấy tốc độ đó.
+            // Ignore velocity in the opposite direction.
             if (next ? velocity > 0f : velocity < 0f) velocity = 0f;
         }
         long sliding = words.leave(next, velocity);
-        holdCanvas = !fromMini && stage != null && stage.showing();
-        // Canvas đang che ảnh bìa thì không cần bản chụp ảnh bìa.
-        if (holdCanvas) {
+        if (!fromMini && stage != null && stage.showing()) holder = this;
+        // The Canvas already covers the old artwork.
+        if (holder == this) {
             dropFrozen();
         } else {
             coverWanted = true;
@@ -512,7 +572,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         String oldText = textOf(title);
         Drawable oldArt = artOf(card);
         enterFrom = 0;
-        // Đổi bài khiến app dựng lại cả màn hình, nên đợi chữ trượt xong rồi mới gửi lệnh.
+        // Wait for the text to leave before the app rebuilds the player.
         pendingSkip = new Runnable() {
             @Override public void run() {
                 if (pendingSkip != this) return;
@@ -522,20 +582,20 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
                         wasPlaying);
             }
         };
-        decor.postDelayed(pendingSkip, sliding);
+        handler.postDelayed(pendingSkip, sliding);
     }
 
     /**
-     * Chụp đúng phần ảnh đang thấy trước khi app thay bằng ảnh bài mới. Bản chụp chỉ được đặt lên
-     * màn hình khi đã nhả tay để chuyển bài, nên trong lúc vuốt ảnh bìa và nền không đổi gì.
+     * Capture the visible artwork before the app replaces it.
+     * Keep the background still until the user releases the swipe.
      */
     private void freezeArt(Activity a, View card) {
         boolean stale = frozen != null;
         dropFrozen();
-        // Khung hình cuối còn lớp cũ, hoặc Canvas đang che: không chụp.
+        // Avoid capturing the previous overlay or an active Canvas.
         if (stale || card == null || !card.isShown() || card.getWidth() == 0 || card.getHeight() == 0
                 || stage != null && stage.showing() || Build.VERSION.SDK_INT < 26) return;
-        // Khung thẻ rộng hơn ảnh và bị thu nhỏ khi tạm dừng, nên đo đúng vùng ảnh sau mọi phép co giãn.
+        // Measure the scaled image, which may shrink inside its card when paused.
         View art = largestImage(card);
         if (art == null) art = card;
         float scale = 1f, radius = 0f;
@@ -549,7 +609,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         }
         int[] at = new int[2];
         art.getLocationInWindow(at);
-        // Lùi vào 1px để không dính viền nền do làm tròn.
+        // Inset by one pixel to avoid rounding artifacts at the edges.
         int left = at[0] + 1, top = at[1] + 1;
         int width = (int) (art.getWidth() * scale) - 2, height = (int) (art.getHeight() * scale) - 2;
         if (width <= 0 || height <= 0) return;
@@ -576,7 +636,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
                 frozenCardX = now[0];
                 frozenCardY = now[1];
                 if (coverWanted) showFrozen(a);
-            }, new Handler(Looper.getMainLooper()));
+            }, handler);
         } catch (IllegalArgumentException error) {
             android.util.Log.w("Canvas", "could not copy the cover", error);
         }
@@ -597,24 +657,9 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         return best;
     }
 
-    // Khi Now Playing đang mở, nhận nút/cử chỉ back bằng callback thường nên hệ thống không vẽ hiệu ứng
-    // thu nhỏ (predictive back); việc xử lý back vẫn là của app.
-    private void updateBack(Activity a, View root) {
-        if (Build.VERSION.SDK_INT < 33) return;
-        boolean open = root.isShown() && pulled(root) < 0.02f;
-        if (open && plainBack == null) {
-            plainBack = a::onBackPressed;
-            a.getOnBackInvokedDispatcher()
-                    .registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, plainBack);
-        } else if (!open && plainBack != null) {
-            a.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(plainBack);
-            plainBack = null;
-        }
-    }
-
     private float motionAlpha = -1f;
 
-    // App phủ ảnh động của playlist lên ảnh bìa và Canvas sau khi chuyển bài: ẩn lớp đó đi.
+    // Hide playlist motion that the app draws over the current artwork or Canvas.
     private void hideForeignMotion(Activity a) {
         View motion = find(a, "motion_switcher");
         if (motion == null) return;
@@ -626,7 +671,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         if (motion.getVisibility() != View.VISIBLE || motion.getAlpha() == 0f) return;
         motionAlpha = motion.getAlpha();
         motion.setAlpha(0f);
-        // App đã làm mờ ảnh bìa để nhường chỗ; Canvas đang chạy thì để Canvas tự quản.
+        // Restore the dimmed cover unless Canvas controls its opacity.
         if (stage != null && stage.showing()) return;
         for (String name : new String[] {"fullplayerSongImage", "artwork_image"}) {
             View cover = find(a, name);
@@ -650,7 +695,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         frozen = null;
     }
 
-    // Trình phát bị thu nhỏ hay ảnh bìa bị ẩn trong lúc chờ thì bỏ lớp đứng yên.
+    // Drop the snapshot if the player collapses or the artwork disappears.
     private void checkFrozen(View card) {
         if (frozen == null) return;
         if (card == null || !card.isShown()) {
@@ -663,15 +708,15 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         if (Math.abs(at[0] - frozenCardX) > limit || Math.abs(at[1] - frozenCardY) > limit) dropFrozen();
     }
 
-    // Ảnh bìa và Canvas không trượt: ảnh cũ đứng yên tới khi ảnh mới sẵn sàng rồi đổi tại chỗ.
+    // Keep the old image still and replace it when the new artwork is ready.
     private void enterArt(boolean fromMini) {
         if (fromMini) return;
         dropFrozen();
-        holdCanvas = false;
+        releaseHold();
     }
 
-    // Vuốt ngược là muốn về bài trước, không phải phát lại bài đang nghe: app chỉ lùi bài
-    // khi đang ở đầu bài, nên tua về 0 trước rồi mới lùi.
+    // A backward swipe should select the previous track.
+    // Seek to the beginning first so the app does not simply restart this song.
     private void skip(View decor, MediaSession current, boolean next) {
         MediaController.TransportControls controls = current.getController().getTransportControls();
         if (next) {
@@ -684,7 +729,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
             return;
         }
         controls.seekTo(0);
-        decor.postDelayed(controls::skipToPrevious, PREVIOUS_GAP_MS);
+        handler.postDelayed(controls::skipToPrevious, PREVIOUS_GAP_MS);
     }
 
     private static long positionOf(PlaybackState state) {
@@ -695,8 +740,8 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         return position;
     }
 
-    // Metadata của phiên phát đổi trước màn hình một nhịp (rõ nhất với nhạc đã tải), nên chữ đợi
-    // tên bài trên màn hình đổi; ảnh bìa và Canvas đợi thêm tới khi bài mới thật sự phát.
+    // Session metadata may change before the displayed title, especially for downloads.
+    // Update the text when the title changes and the artwork when playback starts.
     private void awaitTrackChange(Activity a, MediaSession current, MediaMetadata before, TextView title,
             String oldText, Drawable oldArt, View card, int out, boolean next, boolean fromMini,
             boolean wasPlaying) {
@@ -706,10 +751,14 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         boolean[] textDone = {false};
         Runnable[] poll = new Runnable[1];
         poll[0] = () -> {
+            if (activity.get() != a) return;
             long now = SystemClock.uptimeMillis();
+            MediaMetadata after = current.getController().getMetadata();
             boolean changed = title == null || !title.isAttachedToWindow()
-                    ? trackChanged(before, current.getController().getMetadata())
-                    : !textOf(title).equals(oldText);
+                    ? trackChanged(before, after)
+                    : !textOf(title).equals(oldText) || (before != null && after != null
+                        && Objects.equals(before.getString(MediaMetadata.METADATA_KEY_TITLE),
+                                after.getString(MediaMetadata.METADATA_KEY_TITLE)) && trackChanged(before, after));
             if (changed && textChangedAt[0] == 0) textChangedAt[0] = now;
             if (!textDone[0] && now - started >= OUT_MS && (changed || now - started >= ENTER_TIMEOUT_MS)) {
                 textDone[0] = true;
@@ -718,7 +767,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
             checkFrozen(card);
             PlaybackState state = current.getController().getPlaybackState();
             boolean playing = !wasPlaying || state != null && state.getState() == PlaybackState.STATE_PLAYING;
-            // Hai bài cùng album có thể giữ nguyên ảnh, nên chỉ chờ ảnh thêm một quãng ngắn.
+            // Tracks on the same album may share their artwork.
             boolean ready = textChangedAt[0] != 0 && playing
                     && (oldArt == null || artOf(card) != oldArt || now - textChangedAt[0] >= ART_GRACE_MS);
             if (!textDone[0] || !fromMini && !ready && now - started < ART_TIMEOUT_MS) {
@@ -732,16 +781,16 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
             decor.removeCallbacks(poll[0]);
             words.release();
             dropFrozen();
-            holdCanvas = false;
+            releaseHold();
         };
         decor.postOnAnimation(poll[0]);
     }
 
-    // Vuốt tiếp khi cú trước chưa xong: gửi ngay lệnh đang chờ và dẹp hiệu ứng cũ.
+    // Complete the previous transition before accepting another swipe.
     private void finishTransition() {
         Activity a = activity.get();
         if (a == null) return;
-        // Cú vuốt trước chưa gửi lệnh thì gửi ngay, không để mất một bài.
+        // Send a pending skip immediately so no swipe is lost.
         if (pendingSkip != null) pendingSkip.run();
         if (pendingEnter != null) {
             pendingEnter.run();
@@ -776,10 +825,13 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         return !Objects.equals(before.getString(MediaMetadata.METADATA_KEY_TITLE),
                         after.getString(MediaMetadata.METADATA_KEY_TITLE))
                 || !Objects.equals(before.getString(MediaMetadata.METADATA_KEY_ARTIST),
-                        after.getString(MediaMetadata.METADATA_KEY_ARTIST));
+                        after.getString(MediaMetadata.METADATA_KEY_ARTIST))
+                || !Objects.equals(before.getString("com.apple.android.music.playback.metadata.METADATA_KEY_MEDIA_ID"),
+                        after.getString("com.apple.android.music.playback.metadata.METADATA_KEY_MEDIA_ID"))
+                || before.getLong(MediaMetadata.METADATA_KEY_DURATION) != after.getLong(MediaMetadata.METADATA_KEY_DURATION);
     }
 
-    // Giữ thanh trắng dưới vùng camera.
+    // Keep the handle below the camera cutout.
     private void placeHandle(Activity a, boolean expanded) {
         if (handles.isEmpty() || !handles.get(0).isAttachedToWindow()) {
             if (!expanded || SystemClock.uptimeMillis() < nextSearch) return;
@@ -801,7 +853,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         }
     }
 
-    // Tìm theo hình dạng: nhỏ, dẹt, nằm giữa và sát mép trên. Có thể là View hoặc ảnh trong khung rộng.
+    // Look for a small, flat shape centered near the top edge.
     private static void findHandles(ViewGroup group, List<View> found) {
         float d = group.getResources().getDisplayMetrics().density;
         int screen = group.getRootView().getWidth();
@@ -831,17 +883,16 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         if (root == null) return true;
         clearPressHighlight(a);
         hideForeignMotion(a);
-        updateBack(a, root);
         installButtonHold(a);
         if (sheet == null || !sheet.isAttachedToWindow()) sheet = sheetOf(root);
         float down = pulled(root);
         placeHandle(a, down < 0.01f);
-        // Đang kéo thu nhỏ thì không tính lại vị trí tên bài và lời: chúng đi theo player.
+        // Let the title and lyrics move with the player as it collapses.
         if (root instanceof ViewGroup && (down < 0.01f || titles.displaced())) {
             titles.swiping = words.busy();
             titles.update(a, (ViewGroup) root);
         }
-        // Mờ dần khi kéo, rồi rõ lại trước khi thu thành mini player.
+        // Fade out during the drag and back in near the mini-player.
         float alpha = down <= 0.01f ? 1f : Math.min(1f, Math.max(1f - down, (down - 0.6f) / 0.2f));
         if (alpha != lastAlpha) {
             sheet.setAlpha(alpha);
@@ -850,7 +901,7 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         return true;
     }
 
-    // ---- Nhấn giữ nút next/previous để tua; nhấn ngắn vẫn do app xử lý ----
+    // Long-press next or previous to seek. Leave short taps to the app.
 
     private static boolean enabled(Activity a, String name) {
         View button = find(a, name);
@@ -866,20 +917,24 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         arm(onScreen(decor, id(a, "previous_rewind")), -1);
     }
 
-    // Chỉ gắn OnTouchListener: app gắn lại OnClickListener mỗi lần đổi bài, và nút còn kiêm
-    // tua 30 giây với podcast, nên giữ nguyên thao tác bấm của app.
+    // Use a touch listener because the app replaces click listeners on track changes
+    // and uses the same buttons for podcast skips.
     private void arm(View button, int direction) {
+        int index = direction > 0 ? 1 : 0;
+        if (armed[index] == button) return;
+        if (armed[index] != null) armed[index].setOnTouchListener(null);
+        armed[index] = button;
         if (button == null) return;
         button.setOnTouchListener((v, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     heldSide = direction;
-                    v.removeCallbacks(buttonHold);
-                    v.postDelayed(buttonHold, HOLD_MS);
+                    handler.removeCallbacks(buttonHold);
+                    handler.postDelayed(buttonHold, HOLD_MS);
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    v.removeCallbacks(buttonHold);
+                    handler.removeCallbacks(buttonHold);
                     break;
                 default:
                     break;
@@ -888,8 +943,8 @@ final class PlayerGestures implements ViewTreeObserver.OnPreDrawListener {
         });
     }
 
-    // startSeek gửi lệnh huỷ cho app (nút không nhận cú bấm nữa) và bộ lọc cửa sổ
-    // sẽ dừng tua khi nhả tay.
+    // Cancel the app's click when seeking starts.
+    // The window callback stops seeking on release.
     private void fireButtonHold() {
         Activity a = activity.get();
         if (a == null || !CanvasSettings.preferences(a).getBoolean("hold_seek", true)) return;

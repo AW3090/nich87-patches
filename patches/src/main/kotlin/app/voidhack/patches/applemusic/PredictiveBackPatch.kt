@@ -7,11 +7,11 @@ import org.w3c.dom.Element
 
 private const val EXT = "Lapp/voidhack/extension/applemusic/predictiveback/PredictiveBack;"
 private const val MUSIC = "Lcom/apple/android/music/"
-// Lớp nền của mọi trang con: một móc duy nhất ở đây phủ cả cài đặt và các trang không tự khai báo
-// onViewCreated. Trang nào được xử lý do danh sách trong extension quyết định.
+// Hook base classes for pages that inherit onViewCreated, including Settings.
+// The extension decides which pages participate.
 private val PAGES = listOf(
     "${MUSIC}common/BaseActivityFragment;",
-    // Cửa sổ Settings và các fragment không tự khai báo onViewCreated.
+    // Settings and fragments that inherit onViewCreated.
     "${MUSIC}settings2/fragment/SettingsFragment;",
     "Landroidx/fragment/app/Fragment;",
     "${MUSIC}collection2/fragment/AlbumPageFragment;",
@@ -58,7 +58,7 @@ private val PAGES = listOf(
     "${MUSIC}amplify/AmplifyRedeemCodeFragment;",
 )
 
-// Android 14 và 15 chỉ gửi tiến trình vuốt (predictive back) khi activity khai báo thuộc tính này.
+// Android 14 and 15 require activities to opt in to receive gesture progress.
 private val predictiveBackManifest = resourcePatch {
     execute {
         document("AndroidManifest.xml").use { manifest ->
@@ -67,8 +67,8 @@ private val predictiveBackManifest = resourcePatch {
             for (index in 0 until activities.length) {
                 val activity = activities.item(index) as Element
                 val name = activity.getAttribute("android:name")
-                // Các activity của app không tự ghi đè onBackPressed/onKeyDown (đã kiểm tra trên 7.1.0),
-                // nên bật được cho tất cả để có hiệu ứng predictive back của hệ thống.
+                // Apple Music 7.1.0 activities do not override onBackPressed or onKeyDown,
+                // so they can use the system's predictive back gestures.
                 if (name.startsWith("com.apple.android.music.")) {
                     activity.setAttribute("android:enableOnBackInvokedCallback", "true")
                 }
@@ -79,8 +79,8 @@ private val predictiveBackManifest = resourcePatch {
     }
 }
 
-// Morphe nạp patch ngay trên điện thoại nên đọc được phiên bản Android của máy đang chạy nó.
-// Dùng reflection vì module này biên dịch cho JVM; chạy trên máy tính (CLI, tạo patches-list) thì ra false.
+// On-device patching can check the Android version at runtime.
+// Use reflection for JVM compatibility and default to false for desktop patching and listing.
 private val runningOnAndroid14 = runCatching {
     Class.forName("android.os.Build\$VERSION").getField("SDK_INT").getInt(null) >= 34
 }.getOrDefault(false)
@@ -97,8 +97,8 @@ val predictiveBackPatch = bytecodePatch(
 
     execute {
         var hooks = 0
-        // Trang không tự khai báo onViewCreated thì móc vào lớp cha gần nhất có khai báo, vì các lớp
-        // nền đã bị làm rối tên và không chắc gọi super tới Fragment.
+        // Find the nearest implementation of onViewCreated. Obfuscated base classes
+        // may skip the call to Fragment.onViewCreated.
         val targets = linkedSetOf<String>()
         PAGES.forEach { page ->
             var type: String? = page

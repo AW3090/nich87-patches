@@ -29,7 +29,7 @@ public final class PlaybackQualitySwitch {
         return mode;
     }
 
-    /** Trên dữ liệu di động thì để app tự theo cài đặt chất lượng của người dùng. */
+    /** Use the native quality settings on cellular without changing the saved selection. */
     public static int qualityMode() {
         return mode == DEFAULT || onCellular() ? DEFAULT : mode;
     }
@@ -37,8 +37,14 @@ public final class PlaybackQualitySwitch {
     private static boolean onCellular() {
         if (app == null) return false;
         ConnectivityManager manager = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
-        NetworkCapabilities network = manager.getNetworkCapabilities(manager.getActiveNetwork());
-        return network != null && network.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+        if (manager == null) return false;
+        try {
+            NetworkCapabilities network = manager.getNetworkCapabilities(manager.getActiveNetwork());
+            return network != null && network.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+        } catch (SecurityException ignored) {
+            // Leave playback to Apple Music when the network type is unavailable.
+            return true;
+        }
     }
 
     static boolean downsampling() {
@@ -46,14 +52,12 @@ public final class PlaybackQualitySwitch {
     }
 
     static void setDownsampling(boolean on) {
+        if (preferences == null) return;
         preferences.edit().putBoolean("downsample", on).apply();
         AudioQualityController.requestQualityEntryRefresh();
     }
 
-    /**
-     * Cho phép giảm mẫu: loại các luồng ALAC có tần số mẫu cao hơn mức thiết bị đầu ra xử lý được,
-     * để app chọn luồng cao nhất còn lại. Không bao giờ loại dưới 48 kHz (mức Lossless cơ bản).
-     */
+    /** Filter high-resolution ALAC variants above the output limit and retain standard lossless streams. */
     public static boolean exceedsOutput(int sampleRateHz) {
         if (app == null || sampleRateHz <= 48000 || !downsampling()) return false;
         int max = AudioQualityMonitor.outputMaxRateHz(app);

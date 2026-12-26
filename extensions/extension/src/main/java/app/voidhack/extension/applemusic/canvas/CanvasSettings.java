@@ -1,38 +1,56 @@
 package app.voidhack.extension.applemusic.canvas;
 
-import app.voidhack.extension.applemusic.appearance.AppleToggle;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.text.format.Formatter;
-import android.widget.SeekBar;
-import android.widget.TextView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.Switch;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import app.voidhack.extension.applemusic.appearance.SettingsPage;
 import app.voidhack.extension.applemusic.library.PatchSettings;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 public final class CanvasSettings {
     static SharedPreferences preferences(Context c) {
         return c.getSharedPreferences("voidhack_canvas", Context.MODE_PRIVATE);
     }
 
-    /** Người dùng chọn tắt Canvas và máy đang tiết kiệm pin. */
+    static boolean loggedIn(Context c) {
+        return preferences(c).getBoolean("logged_in", false);
+    }
+
+    /** Whether Battery Saver should pause Canvas. */
     static boolean pausedBySaver(Context c) {
         android.os.PowerManager power = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
         return preferences(c).getBoolean("saver_off", false) && power.isPowerSaveMode();
     }
 
+    static boolean networkAllowed(Context c) {
+        ConnectivityManager manager = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (manager == null) return false;
+        Network active = manager.getActiveNetwork();
+        if (active == null) return false;
+        NetworkCapabilities network = manager.getNetworkCapabilities(active);
+        if (network == null || !network.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false;
+        return !preferences(c).getBoolean("wifi_only", true)
+                || network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !manager.isActiveNetworkMetered();
+    }
+
     public static boolean lyricLine(Context c) {
-        return preferences(c).getBoolean("lyric_line", true);
+        return preferences(c).getBoolean("lyric_line", false);
     }
 
     public static void setLyricLine(Context c, boolean on) {
@@ -49,7 +67,7 @@ public final class CanvasSettings {
     }
 
     public static String text(Context c, String key) {
-        return CanvasText.get((Activity) c, key);
+        return CanvasText.get(c, key);
     }
 
     public static void open(Activity activity) {
@@ -57,11 +75,22 @@ public final class CanvasSettings {
         SettingsPage page = new SettingsPage(activity, "Spotify Canvas", PatchSettings.label(activity, "back"));
         LinearLayout group = page.addListGroup(page.createScrollBody());
         List<View> needLogin = new ArrayList<>();
+        ArrayList<View> accountStatus = new ArrayList<>();
         Runnable lock = () -> {
             boolean in = p.getBoolean("logged_in", false);
+            for (View view : accountStatus) {
+                if (view instanceof TextView) ((TextView) view).setText(CanvasText.get(activity, in ? "in" : "out"));
+            }
             for (View row : needLogin) setRowEnabled(row, in);
         };
+        Consumer<SpotifyToken.Failure> failed = reason -> {
+            if (activity.isDestroyed() || activity.isFinishing()) return;
+            lock.run();
+            Toast.makeText(activity, CanvasText.loginFailure(activity, reason), Toast.LENGTH_SHORT).show();
+        };
         toggle(page, group, p, "enabled", true, CanvasText.get(activity, "enable"), CanvasText.get(activity, "enable_d"));
+        toggle(page, group, p, "lyric_line", false, CanvasText.get(activity, "lyric_line"),
+                CanvasText.get(activity, "lyric_line_sub"));
         needLogin.add(toggle(page, group, p, "auto_hide", true, CanvasText.get(activity, "hide"), CanvasText.get(activity, "hide_d")));
         needLogin.add(toggle(page, group, p, "wifi_only", true, CanvasText.get(activity, "wifi"), CanvasText.get(activity, "wifi_d")));
         needLogin.add(toggle(page, group, p, "saver_off", false, CanvasText.get(activity, "saver"), CanvasText.get(activity, "saver_d")));
@@ -71,7 +100,7 @@ public final class CanvasSettings {
         needLogin.add(toggle(page, group, p, "offline", true, CanvasText.get(activity, "offline"), CanvasText.get(activity, "offline_d")));
 
         page.addActionRow(group, CanvasText.get(activity, "delete_dl"), CanvasText.get(activity, "delete_dl_d"), () -> {
-            // Không tự tải lại những gì vừa xoá; bấm tải thủ công sẽ bật lại.
+            // Manual sync resumes automatic downloads.
             p.edit().putBoolean("auto_sync", false).apply();
             clear(activity, true, null);
         });
@@ -80,55 +109,57 @@ public final class CanvasSettings {
 
         LinearLayout body = (LinearLayout) group.getParent();
         body.addView(page.sectionHeader(CanvasText.get(activity, "playback")), 0);
-        TextView note = new TextView(activity);
-        note.setText(CanvasText.get(activity, "need_login"));
-        note.setTextColor(page.secondary);
-        note.setTextSize(15);
+        TextView note = page.text(CanvasText.get(activity, "need_login"), 13, false, page.secondary);
         int side = page.dp(4);
         note.setPadding(side, side, side, side);
         body.addView(note, 0);
-        body.addView(page.sectionHeader("Offline"));
+        body.addView(page.sectionHeader(CanvasText.get(activity, "offline_header")));
         LinearLayout saved = page.addListGroup(body);
         page.addActionRow(saved, CanvasText.get(activity, "sync"), CanvasText.get(activity, "sync_d"),
-                () -> SpotifyToken.get(activity, true, token -> {
-                    p.edit().putBoolean("auto_sync", true).putBoolean("logged_in", true).apply();
-                    lock.run();
-                    Toast.makeText(activity, CanvasText.get(activity, "syncing"), Toast.LENGTH_SHORT).show();
-                    CanvasSync.start(activity, token, true);
-                }));
+                () -> {
+                    if (!networkAllowed(activity)) {
+                        Toast.makeText(activity, CanvasText.network(activity), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    SpotifyToken.get(activity, true, session -> {
+                        p.edit().putBoolean("auto_sync", true).apply();
+                        lock.run();
+                        Toast.makeText(activity, CanvasText.get(activity, "syncing"), Toast.LENGTH_SHORT).show();
+                        CanvasSync.start(activity, session, true);
+                    }, failed);
+                });
         body.addView(page.sectionHeader(CanvasText.get(activity, "online")));
         cacheControls(page, page.addListGroup(body));
         View accountHeader = page.sectionHeader(CanvasText.get(activity, "account"));
         body.addView(accountHeader);
         LinearLayout account = page.addListGroup(body);
-        page.addActionRow(account, CanvasText.get(activity, "login"),
-                p.getBoolean("logged_in", false) ? CanvasText.get(activity, "in") : CanvasText.get(activity, "out"),
-                () -> SpotifyToken.get(activity, true, token -> {
-                    p.edit().putBoolean("logged_in", true).apply();
+        String status = CanvasText.get(activity, p.getBoolean("logged_in", false) ? "in" : "out");
+        page.addActionRow(account, CanvasText.get(activity, "login"), status,
+                () -> SpotifyToken.get(activity, true, session -> {
                     lock.run();
                     CanvasController.reload();
                     Toast.makeText(activity, CanvasText.get(activity, "login_done"), Toast.LENGTH_SHORT).show();
-                }));
+                }, failed));
+        account.findViewsWithText(accountStatus, status, View.FIND_VIEWS_WITH_TEXT);
         page.addActionRow(account, CanvasText.get(activity, "logout"), null, () -> {
-            logout();
+            SpotifyToken.clear();
             p.edit().putBoolean("logged_in", false).apply();
+            clearSpotifyCookies();
             lock.run();
             CanvasController.reload();
             Toast.makeText(activity, CanvasText.get(activity, "logout_done"), Toast.LENGTH_SHORT).show();
         });
-        // Thứ tự: chú thích, Spotify Account, rồi Playback.
+        // Place the account section between the note and playback settings.
         body.removeView(accountHeader);
         body.removeView(account);
         body.addView(accountHeader, 1);
         body.addView(account, 2);
     }
 
-    // Thanh giới hạn 50 MB đến 1 GB cho Canvas trực tuyến, và nút xoá tất cả.
+    // Limit online videos to 50 MB through 1 GB and offer a clear action.
     private static void cacheControls(SettingsPage page, LinearLayout group) {
         Activity a = page.activity;
-        TextView label = new TextView(a);
-        label.setTextColor(page.primary);
-        label.setTextSize(16);
+        TextView label = page.text("", 16, false, page.primary);
         int pad = Math.round(10 * a.getResources().getDisplayMetrics().density);
         label.setPadding(0, pad, 0, pad);
         group.addView(label);
@@ -140,9 +171,8 @@ public final class CanvasSettings {
         bar.setThumbTintList(ColorStateList.valueOf(page.accent));
         Runnable show = () -> {
             int mb = megabytes(bar.getProgress());
-            label.setText(CanvasText.get(a, "limit") + ": " + (mb == 1024 ? "1 GB" : mb + " MB") + "\n"
-                + CanvasText.get(a, "used") + ": "
-                + (used[0] < 0 ? "…" : Formatter.formatShortFileSize(a, used[0])));
+            label.setText(CanvasText.format(a, "limit", mb == 1024 ? "1 GB" : mb + " MB") + "\n"
+                    + CanvasText.format(a, "used", used[0] < 0 ? "…" : Formatter.formatShortFileSize(a, used[0])));
         };
         Runnable refresh = () -> new Thread(() -> {
             try {
@@ -158,7 +188,7 @@ public final class CanvasSettings {
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int value, boolean fromUser) { show.run(); }
             @Override public void onStartTrackingTouch(SeekBar s) {}
-            // Chỉ áp dụng khi thả tay, để kéo lướt qua mức thấp không xoá mất file.
+            // Apply on release to avoid deleting files while dragging past a lower value.
             @Override public void onStopTrackingTouch(SeekBar s) {
                 preferences(a).edit().putInt("limit_mb", megabytes(s.getProgress())).apply();
                 new Thread(() -> {
@@ -182,10 +212,10 @@ public final class CanvasSettings {
             String message;
             try {
                 long freed = CanvasCache.clear(a, downloadedSongs);
-                message = CanvasText.get(a, "cleared") + " " + Formatter.formatShortFileSize(a, freed);
+                message = CanvasText.format(a, "cleared", Formatter.formatShortFileSize(a, freed));
             } catch (Exception e) {
                 android.util.Log.w("Canvas", "clear failed", e);
-                message = CanvasText.get(a, "error") + e.getMessage();
+                message = CanvasText.get(a, "clear_failed");
             }
             String text = message;
             a.runOnUiThread(() -> Toast.makeText(a, text, Toast.LENGTH_SHORT).show());
@@ -193,14 +223,14 @@ public final class CanvasSettings {
         }).start();
     }
 
-    // Cùng khoảng cách với các dòng công tắc của Nich87 Patches.
+    // Enable or disable every control in the row.
     private static void setRowEnabled(View row, boolean on) {
         row.setEnabled(on);
         row.setAlpha(on ? 1f : 0.4f);
         if (row instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) row;
             for (int i = 0; i < group.getChildCount(); i++) setRowEnabled(group.getChildAt(i), on);
-            // Độ mờ chỉ đặt ở dòng ngoài cùng, tránh mờ chồng.
+            // Apply opacity once to the outer row.
             for (int i = 0; i < group.getChildCount(); i++) group.getChildAt(i).setAlpha(1f);
         }
     }
@@ -212,8 +242,12 @@ public final class CanvasSettings {
             line.setBackgroundColor(page.separator);
             group.addView(line, new LinearLayout.LayoutParams(-1, 1));
         }
-        AppleToggle control = page.addSwitchRow(group, title, summary, p.getBoolean(key, fallback),
-                value -> p.edit().putBoolean(key, value).apply());
+        Switch control = page.addSwitchRow(group, title, summary, p.getBoolean(key, fallback),
+                value -> {
+                    p.edit().putBoolean(key, value).apply();
+                    if ("enabled".equals(key) || "lyric_line".equals(key) || "wifi_only".equals(key))
+                        CanvasController.reload();
+                });
         float density = page.activity.getResources().getDisplayMetrics().density;
         int vertical = Math.round(10 * density);
         View row = (View) control.getParent();
@@ -222,8 +256,8 @@ public final class CanvasSettings {
         return row;
     }
 
-    // Chỉ xoá cookie của Spotify, không đụng cookie của Apple Music.
-    private static void logout() {
+    // Clear only Spotify cookies and leave Apple Music cookies intact.
+    private static void clearSpotifyCookies() {
         CookieManager jar = CookieManager.getInstance();
         for (String site : new String[] {"https://open.spotify.com", "https://accounts.spotify.com"}) {
             String all = jar.getCookie(site);
@@ -235,6 +269,5 @@ public final class CanvasSettings {
             }
         }
         jar.flush();
-        SpotifyToken.clear();
     }
 }

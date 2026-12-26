@@ -9,7 +9,7 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
-/** Đọc TTML của Apple thành các dòng; giữ mốc từng chữ nếu nguồn có. */
+/** Parses Apple TTML into lines and preserves word timing when available. */
 final class AppleTtml {
     static List<Lyrics.Line> parse(String ttml) throws Exception {
         List<Lyrics.Line> lines = new ArrayList<>();
@@ -29,7 +29,7 @@ final class AppleTtml {
             String line = text.toString().trim();
             if (line.isEmpty()) continue;
             long begin = time(p.getAttribute("begin"));
-            // Đoạn nhạc dạo dài thì hiện ♪ thay vì giữ câu cũ.
+            // Show a music note during long instrumental breaks.
             if (previousEnd >= 0 && begin - previousEnd > 4000) lines.add(new Lyrics.Line(previousEnd, ""));
             lines.add(new Lyrics.Line(begin, line, words.isEmpty() ? null : words));
             previousEnd = p.hasAttribute("end") ? time(p.getAttribute("end")) : -1;
@@ -37,7 +37,7 @@ final class AppleTtml {
         return lines;
     }
 
-    // Mỗi phần tử words là {mốc bắt đầu, số ký tự của dòng tính đến hết chữ đó}.
+    // Each word stores its start time and end offset within the line.
     private static void collect(Node node, StringBuilder text, List<long[]> words) {
         for (Node child = node.getFirstChild(); child != null; child = child.getNextSibling()) {
             if (child.getNodeType() == Node.TEXT_NODE) {
@@ -46,7 +46,7 @@ final class AppleTtml {
                 text.append(s);
             } else if (child instanceof Element) {
                 Element e = (Element) child;
-                // Bỏ giọng bè để một dòng ngắn gọn.
+                // Omit backing vocals to keep the line short.
                 if ("x-bg".equals(e.getAttributeNS("http://www.w3.org/ns/ttml#metadata", "role"))) continue;
                 collect(e, text, words);
                 if (e.hasAttribute("begin")) words.add(new long[]{time(e.getAttribute("begin")), text.length()});

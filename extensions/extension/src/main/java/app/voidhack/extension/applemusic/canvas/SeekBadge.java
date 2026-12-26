@@ -8,7 +8,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.View;
 
-/** Mũi tên vòng tròn với số giây đã tua ở giữa. */
+/** Circular arrow showing the number of seconds skipped. */
 final class SeekBadge extends View {
     private final boolean forward;
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -29,7 +29,7 @@ final class SeekBadge extends View {
         number.setTextAlign(Paint.Align.CENTER);
         number.setTypeface(Typeface.DEFAULT_BOLD);
         float d = getResources().getDisplayMetrics().density;
-        // Bóng đổ để vẫn thấy rõ trên khung hình sáng.
+        // Keep the badge legible on bright frames.
         for (Paint p : new Paint[] {ring, head, number}) p.setShadowLayer(6 * d, 0, d, 0x99000000);
     }
 
